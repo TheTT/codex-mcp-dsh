@@ -24,7 +24,7 @@ for(const group of process.argv.slice(2)){
    const codex=sample.map(r=>r.codex)
    console.log(mode,JSON.stringify({
      pass:sample.filter(r=>r.pass).length,n:sample.length,
-     ms:stats(sample.map(r=>r.ms)),total:Math.round(sum(sample,'ms')),
+     waitBytes:sum(sample,'bytes'),ms:stats(sample.map(r=>r.ms)),total:Math.round(sum(sample,'ms')),
      withPrep:stats(sample.map(r=>r.ms+(r.prep??0))),
      codex:['input_tokens','cached_input_tokens','output_tokens'].map(key=>sum(codex,key)),
      ds:['calls','inputTokens','cacheReadTokens','outputTokens','cacheWriteTokens'].map(key=>sum(workers,key)),

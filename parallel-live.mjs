@@ -26,7 +26,7 @@ async function rpc(name,args) {
 }
 const tasks=['east','west'].map((workspace,i)=>{
  const file=files[i]
- return {id:randomUUID(),workspace,project:{root,files:files.slice(i,i+1),editable:[file]},
+ return {id:randomUUID(),workspace,category:'fees',project:{root,files:files.slice(i,i+1),editable:[file]},
    prompt:'Use project_action edit on '+file+' exactly replace "units * '+(i+1)+'" with "units * '+(i+11)+'". Reply OK.'}
 })
 const start=performance.now()
@@ -37,7 +37,7 @@ try{
  let pending=tasks.map(({id,workspace})=>({id,workspace}))
  let decisions=0
  while(pending.length){
-   const states=await rpc('collect',{tasks:pending,timeoutMs:20000})
+   const states=await rpc('collect',{tasks:pending,quiet:true,timeoutMs:20000})
    pending=[]
    for(const {workspace,id,cursor,approval:a,finished,phase,error,usage} of states){
      const i=tasks.findIndex(t=>t.id===id&&t.workspace===workspace)
@@ -58,6 +58,13 @@ try{
    }
  }
  assert.equal(decisions,2)
+ for(const {workspace,category} of tasks){
+   const task={category,authorized:true,oracle:true,localMs:600001}
+   assert.equal(await rpc('route',{task,workspace}),'serial')
+   assert.equal(await rpc('route',{task:{...task,localMs:0},workspace}),'local')
+   assert.equal(await rpc('route',{task:{...task,category:'unseen'},workspace}),'local')
+ }
+ console.log('history routing verified')
  for(const [i,file] of files.entries())assert.equal(readFileSync(join(root,file),'utf8'),
    i<2?source(i).replace('units * '+(i+1),'units * '+(i+11)):source(i))
  const delta=access.prepare({kind:'changes'})

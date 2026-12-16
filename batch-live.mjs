@@ -29,15 +29,23 @@ async function call(name,args) {
 try {
   console.log(id,(await rpc('initialize',{})).serverInfo)
   let state=await call('dispatch',{project:{root,files,editable:files},
-    prompt:'Use project_action sequentially. Read one.md then read it again with ifUnchanged true. Read two.md. Use kind batch once to replace the complete unique contents of each file with verified (lowercase, no punctuation). Read one.md again with ifUnchanged true. Report the exact second and final read results.'})
+    prompt:'Use project_action sequentially. Read one.md then read it again with ifUnchanged true. Read two.md. Use kind batch once to replace the complete unique contents of each file with the literal string "verified". Both edits must have "after":"verified". Never transform or preserve any UUID in after. Read one.md again with ifUnchanged true. Report the exact second and final read results.'})
   let approvals=0
   while(!state.finished) {
     state=await call('wait',{cursor:state.cursor,timeoutMs:20000})
     for(const {approval:a} of state.events) if(a) {
-      assert.equal(++approvals,1)
-      assert.equal(a.kind,'batch')
-      assert.equal(a.cwd.toLowerCase(),root.toLowerCase())
-      assert.deepEqual(a.edits.map(({file,before,after})=>({file,before,after})),edits)
+      try {
+        assert.equal(++approvals,1)
+        assert.equal(a.kind,'batch')
+        assert.equal(a.cwd.toLowerCase(),root.toLowerCase())
+        assert.deepEqual(a.edits.map(({file,before,after})=>({file,before,after})),edits)
+      } catch(error) {
+        await call('approve',{ticket:a.ticket,allow:false})
+        let stopped=await call('cancel',{})
+        while(!stopped.finished)stopped=await call('wait',{cursor:stopped.cursor,timeoutMs:20000})
+        for(const edit of edits)assert.equal(readFileSync(join(root,edit.file),'utf8'),edit.before)
+        throw error
+      }
       const args={ticket:a.ticket,allow:true}
       assert.equal((await call('approve',args)).answer,'applied')
       await assert.rejects(call('approve',args),/No matching approval/)

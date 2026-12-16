@@ -2,12 +2,11 @@ import {warmRunner} from './warm.mjs'
 import {setTimeout as sleep} from 'node:timers/promises'
 import {Jobs} from './jobs.mjs'
 
-import {counters} from './codex-usage.mjs'
+import {codex} from './bench-cli.mjs'
 import {resolve,join} from 'node:path'
 import {randomUUID,createHash} from 'node:crypto'
 import {mkdirSync,readFileSync,writeFileSync,appendFileSync} from 'node:fs'
-import {spawnSync,spawn} from 'node:child_process'
-import {createInterface} from 'node:readline'
+import {spawnSync} from 'node:child_process'
 import assert from 'node:assert/strict'
 const [label,modes='ABCD']=process.argv.slice(2)
 assert.match(label||'',/^[a-z0-9-]+$/)
@@ -25,21 +24,6 @@ for(const suffix of ['.mjs','.test.mjs'])for(const key of keys){
 const faults={watch:['>= 90000','>= 97000'],usage:['/1e6','/1e5']}
 const files=ks=>ks.flatMap(k=>[k+'.mjs',k+'.test.mjs'])
 const ask=ks=>'Find one wrong numeric constant per module from its tests. Return only JSON object mapping module name without extension to corrected number. Keys: '+ks.join(',')
-async function codex(root,prompt,row){
- const cli=join(process.env.APPDATA,'npm/node_modules/@openai/codex/bin/codex.js')
- const child=spawn(process.execPath,[cli,'exec','--json','--ignore-user-config','--ephemeral','--skip-git-repo-check','--sandbox','read-only','-'],{cwd:root,windowsHide:true,stdio:['pipe','pipe','ignore'],timeout:120000})
- const done=new Promise(resolve=>child.on('close',resolve))
- child.stdin.end('Local-only benchmark. No tools or file access. '+prompt)
- let result
- for await(const line of createInterface({input:child.stdout})){
-   const e=JSON.parse(line)
-   if(e.type==='turn.completed')row.codex=counters(e.usage)
-   if(e.item?.type==='agent_message')result=e.item.text
- }
- assert.equal(await done,0,'Codex CLI unavailable')
- assert.ok(row.codex)
- return result
-}
 const parse=s=>{try{return JSON.parse(s.match(/\{[^{}]*\}/)[0])}catch{return {}}}
 async function parallel(tasks){
  const results=await Promise.allSettled(tasks)
@@ -74,7 +58,7 @@ for(const mode of modes){
    console.log(mode,id)
    let state=jobs.dispatch({id,prompt:'Use project_action read_many once for all granted files. '+ask(ks),project:{root,files:files(ks)}})
    while(!state.finished){
-     state=await jobs.wait({id,cursor:state.cursor,compact:true,timeoutMs:20000})
+     state=await jobs.wait({id,cursor:state.cursor,compact:true,quiet:process.argv.includes("--quiet"),timeoutMs:20000})
      row.bytes+=Buffer.byteLength(JSON.stringify(state))
    }
    assert.equal(state.phase,'done',id+' '+state.error)
