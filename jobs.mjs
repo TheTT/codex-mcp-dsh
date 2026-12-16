@@ -45,7 +45,21 @@ export class Jobs {
     const start = performance.now()
     const job = this.active = {id,watch}
     const home=join(this.root,'sdk',session)
+    const poll=()=>{
+      if(job.reason || job!==this.active) return
+      const action=watch.tick()
+      if(action==='guide') {
+        log({guide:'requested',segment:watch.start})
+        job.worker.guide(watch.start)
+      }
+      if(action==='checkpoint-stop'||performance.now()-start>=600000)
+        job.stop(action==='checkpoint-stop'?'reasoning limit':'task limit')
+    }
     const emit = data=>{
+      if(this.active!==job) return
+      if(data.forced) job.forced=true
+      if(!data.exit && !job.reason && watch.expired()) poll()
+      if(data.request && job.reason) return
       if(data.request && !job.reason && this.active===job) {
         if(job.pending) return job.worker.answer(data.request,'busy')
         const ticket=data.request
@@ -70,12 +84,22 @@ export class Jobs {
       }
       if(this.active!==job) return
       if(data.exit) {
+        clearTimeout(job.deadline)
+        clearTimeout(job.guideTimer)
         clearTimeout(job.timeout)
         clearInterval(job.timer)
         this.active=null
-        log({...data,phase:job.reason?'cancelled':data.error?'failed':'done',reason:job.reason})
+        log({...data,forced:!!job.forced,phase:job.reason?'cancelled':data.error?'failed':'done',reason:job.reason})
       } else if(!job.reason) {
-        if(data.phase) watch.set(data.phase)
+        if(data.phase && data.phase!==watch.phase) {
+          clearTimeout(job.deadline)
+          clearTimeout(job.guideTimer)
+          watch.set(data.phase)
+          if(data.phase==='reasoning') {
+            job.guideTimer=setTimeout(poll,90001)
+            job.deadline=setTimeout(poll,150001)
+          }
+        }
         log(data)
       }
     }
@@ -83,18 +107,12 @@ export class Jobs {
       if(job.reason) return
       job.reason=reason
       job.pending?.finish("denied")
-      log({phase:'stopping',reason})
+      log({phase:'stopping',reason,lastPhase:reason==='reasoning limit'?'reasoning':watch.phase,elapsedMs:performance.now()-start})
       job.worker.stop()
     }
     try {
       job.worker=this.run({id:session,home,prompt,brief,image,catalog:access.catalog},emit)
-      if(this.active===job) job.timer=setInterval(()=>{
-        if(job.reason) return
-        const action=watch.tick()
-        if(action==='guide') job.worker.guide()
-        if(action==='checkpoint-stop'||performance.now()-start>=600000)
-          job.stop(action==='checkpoint-stop'?'reasoning limit':'task limit')
-      },5000)
+      if(this.active===job) job.timer=setInterval(poll,5000)
     } catch { emit({exit:true,error:'Worker startup failed'}) }
     return this.inspect({id})
   }

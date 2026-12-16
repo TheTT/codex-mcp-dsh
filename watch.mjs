@@ -1,5 +1,8 @@
 export class Watch {
   phase = 'starting'
+  expired(now=performance.now()) {
+    return this.phase==='reasoning' && now-this.start>=150000
+  }
   set(phase, now = performance.now()) {
     if (this.phase === phase || this.phase === 'stopping') return
     this.phase = phase
@@ -9,7 +12,7 @@ export class Watch {
   tick(now = performance.now()) {
     if (this.phase !== 'reasoning') return
     const elapsed = now - this.start
-    if (elapsed >= 150000) {
+    if (this.expired(now)) {
       this.set('stopping', now)
       return 'checkpoint-stop'
     }

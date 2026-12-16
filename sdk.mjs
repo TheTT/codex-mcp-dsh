@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { mkdirSync, writeFileSync, readFileSync } from 'node:fs'
 
-export function run({home, id, prompt, brief = '',image,catalog}, emit) {
+export function run({home, id, prompt, brief = '',image,catalog,stallTest=false}, emit) {
   const base = join(process.env.APPDATA,'npm/node_modules/@deepseek-ai')
   const bin = join(base,'dsh/lib/bin.js')
   const pkg = JSON.parse(readFileSync(join(base,'dsh/package.json')))
@@ -18,7 +18,7 @@ export function run({home, id, prompt, brief = '',image,catalog}, emit) {
   ]))
   const llm = pathToFileURL(join(base,'dsh/node_modules/@deepseek-ai/dsh-llm/lib/index.js')).href
   const w = new Worker(bin,{argv:['sdk','--patch',patch],stdin:true,stdout:true,stderr:true,
-    env:{...process.env,DSH_HOME:home},workerData:{brief,llm,catalog}})
+    env:{...process.env,DSH_HOME:home},workerData:{brief,llm,catalog,stallTest}})
   let guarded = false, result, failure, stopping = false
   const send = body => w.stdin.write(JSON.stringify({jsonrpc:'2.0',...body})+'\n')
   const rpc = (id,method,params={}) => send({id,method,params})
@@ -27,7 +27,12 @@ export function run({home, id, prompt, brief = '',image,catalog}, emit) {
     stopping = true
     w.postMessage({cancel:id})
     setTimeout(()=>{ if(w.threadId!==-1) rpc(4,'shutdown') },150).unref()
-    setTimeout(()=>w.terminate(),3000).unref()
+    setTimeout(()=>{
+      if(w.threadId!==-1) {
+        emit({forced:true})
+        w.terminate()
+      }
+    },3000).unref()
   }
   const fail = message => { failure = message; stop() }
   w.stderr.resume()
@@ -68,5 +73,5 @@ export function run({home, id, prompt, brief = '',image,catalog}, emit) {
     }
     if (type==='tool/result') emit({phase:'progress',callId:data.callId,failed:!!data.isError})
   })
-  return {stop,answer:(ticket,answer)=>w.postMessage({ticket,answer}),guide:()=>w.postMessage({guide:id})}
+  return {stop,answer:(ticket,answer)=>w.postMessage({ticket,answer}),guide:segment=>w.postMessage({guide:id,segment})}
 }

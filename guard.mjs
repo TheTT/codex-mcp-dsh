@@ -46,6 +46,11 @@ export function apply(ctx) {
       })
     }
   ctx.on('llm/stream', async function* (_, next) {
+    if(workerData.stallTest) {
+      report('reasoning')
+      await new Promise(resolve=>setTimeout(resolve,170000))
+      return
+    }
     let phase
     for await (const chunk of next()) {
       const nextPhase = {'reasoning-delta':'reasoning','text-delta':'output','tool-call-delta':'tool'}[chunk.type]
@@ -58,14 +63,16 @@ export function apply(ctx) {
     }
     report('waiting')
   })
-  parentPort.on('message', async ({guide,cancel}) => {
+  parentPort.on('message', async ({guide,cancel,segment}) => {
     if (!guide && !cancel) return
     const agent = ctx.agents.get(guide ?? cancel)
     if(cancel) return agent?.cancel({kind:'user'})
-    if (!agent) return
+    if (!agent) return parentPort.postMessage({guide:'missing agent',segment})
+    try {
     const {createUserMessage} = await import(workerData.llm)
     agent.steer(createUserMessage({source:{kind:'user'},content:[{type:'text',text:'请简洁总结现有证据并立即给出结论。'}]}))
-    parentPort.postMessage({guided:true})
+    parentPort.postMessage({guide:'queued',segment})
+    } catch { parentPort.postMessage({guide:'failed',segment}) }
   })
   report('guarded')
 }

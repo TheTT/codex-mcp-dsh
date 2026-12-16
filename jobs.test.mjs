@@ -91,3 +91,11 @@ test('expired approval cannot run',t=>{
   assert.equal(jobs.approve({id:args.id,ticket:'nonce',allow:true}).answer,'denied')
   send({exit:true})
 })
+test('late phase change cannot erase elapsed reasoning',t=>{
+  const {jobs,send,counts}=setup(t)
+  send({phase:'reasoning'})
+  jobs.active.watch.start-=150900
+  send({phase:'waiting'})
+  assert.deepEqual(counts(),[1,1])
+  send({exit:true})
+})
