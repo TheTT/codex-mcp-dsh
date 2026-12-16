@@ -14,6 +14,12 @@ Codex Astra 规划和验收，通过 MCP stdio 让 DeepSeek V4.1 Flash 做审查
 
 升级时先将仓库更新到已审查的目标版本，再告诉会话“请运行 upgrade.cmd 并验证全局配置”。卸载时告诉会话“请运行 uninstall.cmd，核对安装前的配置已恢复”。MCP 直接引用仓库中的 server.mjs，卸载前请保留仓库。
 
+### 安装后哪里发生了变化？
+
+- Codex 用户目录会注册名为 dsh 的 MCP 服务，入口是本仓库的 server.mjs。安装器还会同步 dsh-review Skill，并合并 AGENTS.md 中的委派规则。
+- DSH 作为运行时使用。安装器在缺少指定运行时时通过 npm 安装。每个 Worker 启动时，Bridge 在独立的 SDK 目录生成 review.yml，通过 --patch 加载仓库中的 guard.mjs。无需手动向日常 DSH 配置添加插件。
+- 使用已有 DSH 登录凭据。安装器不复制凭据，卸载也不删除 DSH 运行时和登录信息。
+
 ## 一键脚本
 
 已安装 Node.js、npm 和 Codex CLI 后，在仓库根目录按需选择一条命令。
