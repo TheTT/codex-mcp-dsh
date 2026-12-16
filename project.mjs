@@ -1,3 +1,4 @@
+import {contextAction} from './context.mjs'
 import {realpathSync,lstatSync,readFileSync,writeFileSync} from 'node:fs'
 import {join,isAbsolute} from 'node:path'
 import {createHash} from 'node:crypto'
@@ -27,6 +28,13 @@ export function projectAccess(project,summaries=new Map()) {
   const seen=new Map()
   const scope=createHash('sha256').update(JSON.stringify([cwd,files,editable,commands])).digest('hex')
   function prepare(op) {
+    if(['read_many','index','changes'].includes(op.kind)){
+      return contextAction(op,files,file=>{
+        const text=readFileSync(locate(file),'utf8')
+        requireValid(!text.includes('\0')&&!text.includes('\uFFFD'))
+        return text
+      })
+    }
     if(op.kind==='batch') {
       requireValid(Array.isArray(op.edits) && op.edits.length>=2 && op.edits.length<=8)
       const paths=new Set()

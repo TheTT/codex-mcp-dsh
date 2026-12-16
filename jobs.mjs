@@ -21,10 +21,19 @@ export class Jobs {
     return join(this.root,'task-'+id+'.jsonl')
   }
 
-  dispatch({id,prompt,brief='',image,project}) {
+  dispatch({id,prompt,brief='',image,project,workflow}) {
     const file = this.file(id)
     if(typeof prompt!=='string'||!prompt.trim()||typeof brief!=='string'||prompt.length+brief.length>100000)
       throw Error('Expected text, up to 100000 characters')
+    if(workflow!==undefined){
+      if(!['repair','review'].includes(workflow))throw Error('Unknown workflow')
+      if(workflow==='repair'&&(!project?.editable?.length||!project.commands?.length))throw Error('Repair requires explicit edit and test grants')
+      if(workflow==='review'&&(project?.editable?.length||project?.commands?.length))throw Error('Review is read only')
+      prompt+='\n'+(workflow==='repair'
+        ?'Use project_action read_many, reproduce with listed tests, request minimal edits, rerun tests and correct failures within scope. Stop on denial.'
+        :'Use index or changes to focus the review, read_many for evidence. No edits.')+
+        ' Reply only JSON {"summary":"...","files":[],"tests":[],"risks":[]}.'
+    }
     const input=[prompt,brief]
     if(image!==undefined) {
       if(!image || !['image/png','image/jpeg','image/webp','image/gif'].includes(image.mimeType) ||
@@ -40,7 +49,7 @@ export class Jobs {
     }
     if(this.active) throw Error('Worker busy')
     const access=projectAccess(project,this.summaries)
-    const session = randomUUID()
+    const session = this.run.session?.()??randomUUID()
     writeFileSync(file,JSON.stringify({hash,session,time:Date.now(),pid:process.pid,phase:'starting'})+'\n',{flag:'wx'})
     const watch = new Watch()
     const log = data=>{
@@ -143,6 +152,14 @@ export class Jobs {
     const phase=events.findLast(e=>e.phase).phase
     const local=this.active?.id===id
     const usage=summarize(events)
+    let report
+    if(last.exit&&last.result){
+      try{
+        const {summary,files,tests,risks}=JSON.parse(last.result)
+        if(typeof summary==='string'&&[files,tests,risks].every(a=>Array.isArray(a)&&a.every(v=>typeof v==='string')))
+          report={summary,files,tests,risks}
+      }catch{}
+    }
     return {id,usage,phase:!last.exit&&!local?'unconfirmed':phase,cursor:events.length,
       events:events.slice(cursor).map(({hash,pid,session,result,text,...event})=>{
         if(!compact||event.approval)return event
@@ -152,7 +169,7 @@ export class Jobs {
         }
         return event
       }).filter(e=>!compact||e.approval||e.error||e.failed||e.answer||e.exit||e.guide||e.reason),
-      finished:!!last.exit,result:last.result,error:last.error}
+      finished:!!last.exit,report,result:compact&&report?undefined:last.result,error:last.error}
   }
 
   async wait(args) {

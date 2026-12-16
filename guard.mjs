@@ -2,7 +2,14 @@ import { parentPort, workerData } from 'node:worker_threads'
 import {randomUUID} from 'node:crypto'
 export const name = 'astra-readonly'
 export const inject = ['tools', 'agents']
-export function apply(ctx) {
+export async function apply(ctx) {
+  if(workerData.warm){
+    parentPort.postMessage({phase:'warm'})
+    const task=await new Promise(resolve=>parentPort.once('message',resolve))
+    if(!task.bind)return
+    workerData.brief=task.brief
+    workerData.catalog=task.catalog
+  }
   const report = phase => parentPort.postMessage({phase})
   ctx.tools.guard(exec => {
     report('tool')
@@ -22,14 +29,16 @@ export function apply(ctx) {
   parentPort.on('message', ({ticket,answer})=>pending.get(ticket)?.(answer))
   if(workerData.catalog) {
     const {editable,commands}=workerData.catalog
-    const kinds=['read','summary']
+    const kinds=['read','summary','read_many','index','changes']
     if(editable.length) kinds.push('edit')
     if(editable.length>1) kinds.push('batch')
     if(commands.length) kinds.push('command')
     const spec={
       name:'project_action',
-      description:'read (ifUnchanged skips repeats), summary (force refresh), edit unique text, batch distinct files, command index from 0. '+JSON.stringify(workerData.catalog),
+      description:'read_many(files), index symbols/imports, changes vs versions, read(ifUnchanged), summary(force), edit unique text, batch distinct files, command index from 0. '+JSON.stringify(workerData.catalog),
       parameters:{type:'object',properties:{
+        files:{type:'array',items:{type:'string'},maxItems:30},
+        versions:{type:'array',items:{type:'object',properties:{file:{type:'string'},sha256:{type:'string'}},required:['file','sha256']}},
         kind:{type:'string',enum:kinds},
         file:{type:'string'},before:{type:'string'},after:{type:'string'},index:{type:'integer'},
         force:{type:'boolean'},ifUnchanged:{type:'boolean'},
@@ -63,9 +72,16 @@ export function apply(ctx) {
         parentPort.postMessage({request:ticket,operation})
       })
     }
+  // Request snapshots are immutable. Restrict admission before prompt assembly.
+  const allow=[...(workerData.catalog?['project_action']:[]),...(workerData.brief?['read_brief','check_js']:[])]
+  ctx.on('agent/created',({agent})=>{
+    agent.ctx.tools.restrict({allow})
+  })
+  ctx.on('agent/error',()=>parentPort.postMessage({diagnostic:'agent error'}))
   const guides = new Map()
   let resume, cancelled=false
-  ctx.on('llm/stream', async function* ({messages}, next) {
+  ctx.on('llm/stream', async function* (options, next) {
+    const {messages}=options
     for (const message of messages) {
       const segment=guides.get(message.id)
       if (guides.delete(message.id)) parentPort.postMessage({guide:'in-request',segment})

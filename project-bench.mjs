@@ -1,5 +1,7 @@
+import {warmRunner} from './warm.mjs'
+import {setTimeout as sleep} from 'node:timers/promises'
 ﻿import {Jobs} from './jobs.mjs'
-import {run} from './sdk.mjs'
+
 import {counters} from './codex-usage.mjs'
 import {resolve,join} from 'node:path'
 import {randomUUID,createHash} from 'node:crypto'
@@ -19,7 +21,7 @@ for(const suffix of ['.mjs','.test.mjs'])for(const key of keys){
  assert.equal(createHash('sha256').update(src).digest('hex').toUpperCase(),hashes.shift())
  snapshot[file]=src
 }
-const faults={watch:['>=90000','>=97000'],usage:['/1e6','/1e5']}
+const faults={watch:['>= 90000','>= 97000'],usage:['/1e6','/1e5']}
 const files=ks=>ks.flatMap(k=>[k+'.mjs',k+'.test.mjs'])
 const ask=ks=>'Find one wrong numeric constant per module from its tests. Return only JSON object mapping module name without extension to corrected number. Keys: '+ks.join(',')
 async function codex(root,prompt,row){
@@ -38,6 +40,12 @@ async function codex(root,prompt,row){
  return result
 }
 const parse=s=>{try{return JSON.parse(s.match(/\{[^{}]*\}/)[0])}catch{return {}}}
+async function parallel(tasks){
+ const results=await Promise.allSettled(tasks)
+ const failure=results.find(r=>r.status==='rejected')
+ if(failure)throw failure.reason
+ return results.map(r=>r.value)
+}
 for(const mode of modes){
  const root=join(base,randomUUID())
  mkdirSync(root)
@@ -45,29 +53,40 @@ for(const mode of modes){
    const pair=faults[file.slice(0,-4)]
    writeFileSync(join(root,file),pair?src.replace(...pair):src)
  }
- const test=()=>spawnSync(process.execPath,['--test','watch.test.mjs','usage.test.mjs'],{cwd:root,windowsHide:true,env:{SystemRoot:process.env.SystemRoot}}).status
- assert.equal(test(),1)
- const start=performance.now(),row={mode,ds:[],bytes:0}
+ const test=(ks=keys)=>spawnSync(process.execPath,['--test',...ks.map(k=>k+'.test.mjs')],{cwd:root,windowsHide:true,env:{SystemRoot:process.env.SystemRoot}}).status
+ for(const k of keys){
+   assert.ok(readFileSync(join(root,k+'.mjs'),'utf8').includes(faults[k][1]))
+   assert.equal(test([k]),1)
+ }
+ const prep=performance.now()
+ const slots=Array.from({length:mode==='A'?0:mode==='D'?2:1},()=>{const dir=join(base,randomUUID());return {dir,runner:warmRunner(dir)}})
+ if(process.argv.includes('--warm'))await Promise.all(slots.map(async slot=>{
+   while(!slot.runner.warm().ready){
+     if(performance.now()-prep>45000)throw Error('warm timeout')
+     await sleep(25)
+   }
+ }))
+ const start=performance.now(),row={mode,prep:start-prep,ds:[],bytes:0}
  const solve=ks=>codex(root,ask(ks)+'\n'+files(ks).map(f=>f+'\n'+readFileSync(join(root,f),'utf8')).join('\n'),row).then(parse)
  async function ds(ks){
-   const id=randomUUID(),jobs=new Jobs(join(base,id),run)
+   const id=randomUUID(),slot=slots.shift(),jobs=new Jobs(slot.dir,slot.runner)
    console.log(mode,id)
-   let state=jobs.dispatch({id,prompt:'Read all granted files with project_action. '+ask(ks),project:{root,files:files(ks)}})
+   let state=jobs.dispatch({id,prompt:'Use project_action read_many once for all granted files. '+ask(ks),project:{root,files:files(ks)}})
    while(!state.finished){
      state=await jobs.wait({id,cursor:state.cursor,compact:true,timeoutMs:20000})
      row.bytes+=Buffer.byteLength(JSON.stringify(state))
    }
    assert.equal(state.phase,'done',id+' '+state.error)
-   row.ds.push({id,...state.usage,first:jobs.records(id).find(e=>e.usage)?.usage,ms:performance.now()-start})
+   row.ds.push({id,init:jobs.records(id).find(e=>e.phase==='initialized')?.time-jobs.records(id)[0].time,...state.usage,first:jobs.records(id).find(e=>e.usage)?.usage,ms:performance.now()-start})
    return parse(state.result)
  }
- const answer=mode==='A'?await solve(keys):mode==='B'?await ds(keys):Object.assign({},...await Promise.all([ds(['watch']),mode==='C'?solve(['usage']):ds(['usage'])]))
+ const answer=mode==='A'?await solve(keys):mode==='B'?await ds(keys):Object.assign({},...await parallel([ds(['watch']),mode==='C'?solve(['usage']):ds(['usage'])]))
  if(!row.codex)await codex(root,'Verify proposed constants against guide at 90 seconds in milliseconds and per-million billing denominator. Respond OK or FAIL. '+JSON.stringify(Object.fromEntries(keys.map(k=>[k,Number(answer[k])]))),row).then(s=>row.verified=s.trim()==='OK')
  for(const [k,[good,bad]] of Object.entries(faults))if(Number(answer[k])===(k==='watch'?90000:1e6)){
    const path=join(root,k+'.mjs')
    writeFileSync(path,readFileSync(path,'utf8').replace(bad,good))
  }
- row.pass=test()===0&&row.verified!==false
+ row.pass=keys.every(k=>readFileSync(join(root,k+'.mjs'),'utf8')===snapshot[k+'.mjs'])&&test()===0&&row.verified!==false
  row.ms=performance.now()-start
  appendFileSync(join(base,'rows.jsonl'),JSON.stringify(row)+'\n')
  console.log(mode,row.pass,row.ms,row.codex)
