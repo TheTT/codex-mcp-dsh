@@ -18,11 +18,18 @@ export class Jobs {
     return join(this.root,'task-'+id+'.jsonl')
   }
 
-  dispatch({id,prompt,brief=''}) {
+  dispatch({id,prompt,brief='',image}) {
     const file = this.file(id)
     if(typeof prompt!=='string'||!prompt.trim()||typeof brief!=='string'||prompt.length+brief.length>100000)
       throw Error('Expected text, up to 100000 characters')
-    const hash = createHash('sha256').update(JSON.stringify([prompt,brief])).digest('hex')
+    const input=[prompt,brief]
+    if(image!==undefined) {
+      if(!image || !['image/png','image/jpeg','image/webp','image/gif'].includes(image.mimeType) ||
+        typeof image.data!=='string'||!image.data.length||image.data.length>4000000||
+        Buffer.from(image.data,'base64').toString('base64')!==image.data) throw Error('Invalid image')
+      input.push(image.mimeType,image.data)
+    }
+    const hash = createHash('sha256').update(JSON.stringify(input)).digest('hex')
     if(existsSync(file)) {
       if(this.records(id)[0].hash!==hash) throw Error('Task id already used')
       return this.inspect({id})
@@ -34,7 +41,7 @@ export class Jobs {
     const log = data=>appendFileSync(file,JSON.stringify({...data,time:Date.now()})+'\n')
     const start = performance.now()
     const job = this.active = {id,watch}
-    const home=join(this.root,'sdk')
+    const home=join(this.root,'sdk',session)
     const emit = data=>{
       if(data.request && !job.reason && this.active===job) {
         if(job.pending) return job.worker.answer(data.request,'busy')
@@ -70,7 +77,7 @@ export class Jobs {
       job.worker.stop()
     }
     try {
-      job.worker=this.run({id:session,home:join(this.root,'sdk'),prompt,brief},emit)
+      job.worker=this.run({id:session,home,prompt,brief,image},emit)
       if(this.active===job) job.timer=setInterval(()=>{
         if(job.reason) return
         const action=watch.tick()
@@ -94,7 +101,16 @@ export class Jobs {
     const last=events.at(-1)
     const phase=events.findLast(e=>e.phase).phase
     const local=this.active?.id===id
-    return {id,phase:!last.exit&&!local?'unconfirmed':phase,cursor:events.length,
+    const usage={inputTokens:0,outputTokens:0,calls:0}
+    for(const event of events) if(event.usage) {
+      usage.calls++
+      usage.inputTokens+=event.usage.inputTokens
+      usage.outputTokens+=event.usage.outputTokens
+    }
+    const {DSH_INPUT_PER_MILLION:a,DSH_OUTPUT_PER_MILLION:b}=process.env
+    if(a && b && [a,b].every(v=>Number.isFinite(+v)&&+v>=0))
+      usage.estimatedCost=(usage.inputTokens*a+usage.outputTokens*b)/1e6
+    return {id,usage,phase:!last.exit&&!local?'unconfirmed':phase,cursor:events.length,
       events:events.slice(cursor).map(({hash,pid,session,...event})=>event),
       finished:!!last.exit,result:last.result,error:last.error}
   }

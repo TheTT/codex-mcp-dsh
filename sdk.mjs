@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { mkdirSync, writeFileSync, readFileSync } from 'node:fs'
 
-export function run({home, id, prompt, brief = ''}, emit) {
+export function run({home, id, prompt, brief = '',image}, emit) {
   const base = join(process.env.APPDATA,'npm/node_modules/@deepseek-ai')
   const bin = join(base,'dsh/lib/bin.js')
   const pkg = JSON.parse(readFileSync(join(base,'dsh/package.json')))
@@ -54,7 +54,9 @@ export function run({home, id, prompt, brief = ''}, emit) {
     if (m.id===1) {
       emit({phase:'initialized'})
       if (!prompt) { result='ready'; return stop() }
-      rpc(2,'session/prompt',{sessionId:id,contentBlocks:[{type:'text',text:prompt}]})
+      const contentBlocks=[{type:'text',text:prompt}]
+      if(image) contentBlocks.push({type:'image',data:image.data,mimeType:image.mimeType})
+      rpc(2,'session/prompt',{sessionId:id,contentBlocks})
     }
     if (m.id===2) rpc(3,'session/wait',{sessionId:id})
     if (m.id===3) return result ? stop() : fail('no assistant text')

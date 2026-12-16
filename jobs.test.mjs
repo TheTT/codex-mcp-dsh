@@ -68,3 +68,26 @@ test('disconnect invalidates approvals',t=>{
   assert.throws(()=>jobs.approve({...args,ticket:'nonce',allow:true}))
   send({exit:true})
 })
+test('sum reported usage without assuming prices',t=>{
+  const {jobs,args,send}=setup(t)
+  send({usage:{inputTokens:100,outputTokens:5}})
+  send({usage:{inputTokens:50,outputTokens:7}})
+  send({exit:true,result:'ok'})
+  const {usage}=jobs.inspect(args)
+  assert.equal(usage.calls,2)
+  assert.equal(usage.inputTokens,150)
+  assert.equal(usage.outputTokens,12)
+})
+test('image validation and replay identity',t=>{
+  const {jobs,args,send}=setup(t)
+  assert.throws(()=>jobs.dispatch({...args,image:{mimeType:'image/png',data:'@@@'}}),/Invalid image/)
+  assert.throws(()=>jobs.dispatch({...args,image:{mimeType:'image/png',data:'AAAA'}}),/already used/)
+  send({exit:true})
+})
+test('expired approval cannot run',t=>{
+  const {jobs,args,send}=setup(t)
+  send({request:'nonce'})
+  jobs.active.pending.approval.expires=0
+  assert.equal(jobs.approve({id:args.id,ticket:'nonce',allow:true}).answer,'denied')
+  send({exit:true})
+})
