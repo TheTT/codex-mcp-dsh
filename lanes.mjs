@@ -47,19 +47,20 @@ export function launchGroup(tasks,workspace,lanes){
  }
  return results
 }
-export async function collect(tasks,workspace,timeoutMs=0){
+export async function collect(tasks,workspace,timeoutMs=0,quiet=false){
  if(!Array.isArray(tasks)||!tasks.length||tasks.length>8||!Number.isInteger(timeoutMs)||timeoutMs<0||timeoutMs>30000)throw Error('Invalid collection')
  const end=performance.now()+timeoutMs
  for(;;){
    const rows=tasks.map(({workspace:key,id,cursor})=>{
      const jobs=workspace(key)
-     const state=jobs.inspect({id,cursor,compact:true})
+     const state=jobs.inspect({id,cursor,compact:true,quiet})
+     if(quiet)return {workspace:key,...state}
      const approval=jobs.active?.id===id?jobs.active.pending?.approval:undefined
      return {workspace:key,id,cursor:state.cursor,phase:state.phase,finished:state.finished,
-       approval,report:state.report,usage:state.usage,result:state.result,error:state.error,
+       approval,repair:state.evidence,report:state.report,usage:state.usage,result:state.result,error:state.error,
        evidence:state.events.filter(e=>!e.approval&&(e.failed||e.answer||e.reason||e.guide))}
    })
-   if(rows.some((r,i)=>(r.finished&&r.cursor>(tasks[i].cursor??0))||r.approval||r.evidence.length||r.phase==='unconfirmed')||performance.now()>=end)return rows
+   if(rows.some((r,i)=>(r.finished&&r.cursor>(tasks[i].cursor??0))||r.approval||r.evidence?.length||r.phase==='unconfirmed')||performance.now()>=end)return rows
    const live=tasks.flatMap(t=>{
      const job=workspace(t.workspace).active
      return job?.id===t.id?[job]:[]

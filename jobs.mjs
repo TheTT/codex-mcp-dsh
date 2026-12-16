@@ -1,3 +1,4 @@
+import {Memory,Repair,commandStatus} from './memory.mjs'
 import {summarize} from './usage.mjs'
 import {appendFileSync, readFileSync, mkdirSync, writeFileSync, existsSync} from 'node:fs'
 import {createHash, randomUUID} from 'node:crypto'
@@ -11,7 +12,8 @@ import {executeHost} from './host.mjs'
 export class Jobs {
   constructor(root, run) {
     this.summaries=new Map()
-    this.versions=new Map()
+    this.memory=new Memory(root)
+    this.versions=this.memory.versions
     this.root = root
     this.run = run
     mkdirSync(root,{recursive:true})
@@ -22,7 +24,7 @@ export class Jobs {
     return join(this.root,'task-'+id+'.jsonl')
   }
 
-  dispatch({id,prompt,brief='',image,project,workflow}) {
+  dispatch({id,prompt,brief='',image,project,workflow,category,policy}) {
     const file = this.file(id)
     if(typeof prompt!=='string'||!prompt.trim()||typeof brief!=='string'||prompt.length+brief.length>100000)
       throw Error('Expected text, up to 100000 characters')
@@ -35,7 +37,9 @@ export class Jobs {
         :'Use index or changes to focus the review, read_many for evidence. No edits.')+
         ' Use arrays of strings. Reply only JSON {"summary":"...","files":[],"tests":[],"risks":[]}.'
     }
+    if(category!==undefined&&!(typeof category==='string'&&/^[a-z0-9_-]{1,48}$/.test(category)))throw Error('Invalid category')
     const input=[prompt,brief]
+    if(category||policy)input.push({category,policy})
     if(image!==undefined) {
       if(!image || !['image/png','image/jpeg','image/webp','image/gif'].includes(image.mimeType) ||
         typeof image.data!=='string'||!image.data.length||image.data.length>4000000||
@@ -48,8 +52,12 @@ export class Jobs {
       if(this.records(id)[0].hash!==hash) throw Error('Task id already used')
       return this.inspect({id})
     }
+    if(policy!==undefined&&(!policy||typeof policy!=='object'||Array.isArray(policy)))throw Error('Invalid policy')
+    if(policy&&this.memory.recommend({...policy,category})==='local')
+      return {id,route:'local',dispatched:false}
     if(this.active) throw Error('Worker busy')
     const access=projectAccess(project,this.summaries,this.versions)
+    const repair=workflow==='repair'?new Repair(project.commands.length):null
     const session = this.run.session?.()??randomUUID()
     writeFileSync(file,JSON.stringify({hash,session,time:Date.now(),pid:process.pid,phase:'starting'})+'\n',{flag:'wx'})
     const watch = new Watch()
@@ -81,17 +89,23 @@ export class Jobs {
         const ticket=data.request
         if(data.operation) {
           try {
+            if(repair?.blocked)return job.worker.answer(ticket,'Stop. Approval unavailable.')
             const action=access.prepare(data.operation)
+            if(data.operation.kind==='index')this.memory.save()
             if(typeof action==='string') return job.worker.answer(ticket,action)
             data.action=action
           } catch { return job.worker.answer(ticket,'Out of scope or stale input') }
         }
         const approval=data.action?{...data.action.preview,ticket,expires:Date.now()+60000}:{ticket,program:process.execPath,args:['--check','--input-type=module','-'],
           cwd:home,scope:'syntax only',stdin:brief,expires:Date.now()+60000}
+        const index=data.operation?.index
         const finish=answer=>{
           clearTimeout(job.timeout)
           job.pending=null
-          job.worker.answer(ticket,answer)
+          const progress=repair?.observe(approval,answer,index)
+          const hint=progress?.blocked?'Stop and report the blocker.':
+            progress?.remaining.length?'After the fix run command indices '+progress.remaining.join(','):''
+          job.worker.answer(ticket,hint?answer+'\n'+hint:answer)
           emit({phase:'progress',tool:approval.kind??'check_js',ticket,answer})
         }
         job.pending={approval,finish,action:data.action}
@@ -107,7 +121,10 @@ export class Jobs {
         clearTimeout(job.timeout)
         clearInterval(job.timer)
         this.active=null
-        log({...data,forced:!!job.forced,phase:job.reason?'cancelled':data.error?'failed':'done',reason:job.reason})
+        const evidence=repair?.summary()
+        if(category)this.memory.record(category,performance.now()-start,
+          !job.reason&&!data.error&&!!data.result&&(!repair||evidence.checked))
+        log({...data,evidence,cacheWarning:this.memory.warning,forced:!!job.forced,phase:job.reason?'cancelled':data.error?'failed':'done',reason:job.reason})
       } else if(!job.reason) {
         if(data.guide) watch.receipt(data)
         if(data.guide==='queued') queued.add(data.segment)
@@ -146,7 +163,7 @@ export class Jobs {
     return lines.map(line=>JSON.parse(line))
   }
 
-  inspect({id,cursor=0,compact=false}) {
+  inspect({id,cursor=0,compact=false,quiet=false}) {
     const events=this.records(id)
     if(!Number.isSafeInteger(cursor)||cursor<0||cursor>events.length) throw Error('Invalid cursor')
     const last=events.at(-1)
@@ -161,7 +178,13 @@ export class Jobs {
           report={summary,files,tests,risks}
       }catch{}
     }
-    return {id,usage,phase:!last.exit&&!local?'unconfirmed':phase,cursor:events.length,
+    if(quiet){
+      const approval=local?this.active.pending?.approval:undefined
+      return {id,phase:!last.exit&&!local?'unconfirmed':phase,cursor:events.length,finished:!!last.exit,
+        approval,usage:last.exit?usage:undefined,report,result:!report&&last.exit?last.result:undefined,
+        error:last.error,reason:last.reason,evidence:last.evidence,cacheWarning:last.cacheWarning}
+    }
+    return {id,usage,evidence:last.evidence,cacheWarning:last.cacheWarning,phase:!last.exit&&!local?'unconfirmed':phase,cursor:events.length,
       events:events.slice(cursor).map(({hash,pid,session,result,text,...event})=>{
         if(!compact||event.approval)return event
         if(event.answer?.length>512) {
@@ -179,7 +202,8 @@ export class Jobs {
     const end=performance.now()+timeoutMs
     for(;;) {
       const state=this.inspect(args)
-      if(state.finished||(state.cursor>cursor&&(!args.compact||state.events.length))||performance.now()>=end) return state
+      if(state.finished||performance.now()>=end)return state
+      if(args.quiet?(state.approval||state.phase==='unconfirmed'):(state.cursor>cursor&&(!args.compact||state.events.length)))return state
       const job=this.active
       const delay=Math.max(1,end-performance.now())
       if(job?.id!==args.id) await sleep(Math.min(100,delay))
@@ -195,7 +219,7 @@ export class Jobs {
     }
   }
 
-  approve({id,ticket,allow}) {
+  approve({id,ticket,allow,quiet=false}) {
     const job=this.active
     const pending=job?.pending
     if(!pending || job.id!==id || pending.approval.ticket!==ticket || typeof allow!=='boolean')
@@ -211,6 +235,7 @@ export class Jobs {
           job.command=null
           if(job.exit) job.emit(job.exit)
           else if(!job.reason) pending.finish(answer)
+          if(quiet&&pending.approval.kind==='command')return {ticket,status:commandStatus(answer)}
           return {ticket,answer}
         })
       }

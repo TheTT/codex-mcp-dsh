@@ -14,7 +14,7 @@ export function contextAction(op,files,read,history=new Map(),scope=""){
     if(op.kind==='read_many')result.push({file,text})
     else{
       const sha256=digest(text)
-      const key=JSON.stringify([scope,file])
+      const key=digest(JSON.stringify([scope,file]))
       const lines=text.split('\n')
       const previous=history.get(key)
       const baseline=op.versions?.find(v=>v.file===file)?.sha256??previous?.sha256

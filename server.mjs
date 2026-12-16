@@ -3,7 +3,6 @@ import {join} from 'node:path'
 import {Jobs} from './jobs.mjs'
 import {warmRunner} from './warm.mjs'
 import {launchGroup,collect} from './lanes.mjs'
-import {route} from './context.mjs'
 
 const root=join(process.env.LOCALAPPDATA,'codex-mcp-dsh')
 const lanes=new Map()
@@ -23,14 +22,15 @@ const tools=[
       root:{type:'string'},files:{type:'array',items:{type:'string'}},editable:{type:'array',items:{type:'string'}},
       commands:{type:'array',items:{type:'object',required:['program','args'],properties:{program:{type:'string'},args:{type:'array',items:{type:'string'}}}}}}},
     image:{type:'object',properties:{data:{type:'string',maxLength:4000000},mimeType:{enum:['image/png','image/jpeg','image/webp','image/gif']}},required:['data','mimeType'],additionalProperties:false}}],
-  ['inspect','Read task state and new events.',{compact:{type:"boolean"},cursor}],
-  ['wait','Wait for new events. Timeout does not cancel.',{compact:{type:"boolean"},cursor,timeoutMs:{type:'integer',minimum:0,maximum:30000}}],
-  ['approve','Decide a pending edit or command after reviewing program, arguments, cwd, scope, stdin or exact edit.',{ticket:{type:'string'},allow:{type:'boolean'}}],
+  ['inspect','Read task state and new events.',{quiet:{type:"boolean"},compact:{type:"boolean"},cursor}],
+  ['wait','Wait for new events. Timeout does not cancel.',{quiet:{type:"boolean"},compact:{type:"boolean"},cursor,timeoutMs:{type:'integer',minimum:0,maximum:30000}}],
+  ['approve','Decide a pending edit or command after reviewing program, arguments, cwd, scope, stdin or exact edit.',{quiet:{type:'boolean'},ticket:{type:'string'},allow:{type:'boolean'}}],
   ['cancel','Request stop. Check finished for confirmation.',{}]
 ].map(([name,description,props])=>({name,description,inputSchema:{type:'object',properties:{id,workspace:{type:'string',pattern:'^[a-z0-9_-]{1,48}$'},...props},
   required:name==='approve'?['id','ticket','allow']:name==='dispatch'?['id','prompt']:['id'],additionalProperties:false}}))
 
 const dispatchSchema=tools[0].inputSchema
+dispatchSchema.properties.category={type:'string',pattern:'^[a-z0-9_-]{1,48}$'}
 dispatchSchema.properties.workflow={enum:['repair','review']}
 const group=(name,description,properties,required)=>tools.push({name,description,inputSchema:{type:'object',properties,required,additionalProperties:false}})
 const ws=dispatchSchema.properties.workspace
@@ -39,10 +39,11 @@ group('dispatch_many','Launch independent tasks in distinct workspaces. Check ev
   tasks:{type:'array',minItems:1,maxItems:8,items:dispatchSchema}},['tasks'])
 group('collect','Wait for approvals or results across lanes. Decide each ticket individually.',{
   tasks:{type:'array',maxItems:8,items:{type:'object',properties:{id,workspace:ws,cursor},required:['id']}},
-  timeoutMs:{type:'integer',minimum:0,maximum:30000}},['tasks'])
+  quiet:{type:'boolean'},timeoutMs:{type:'integer',minimum:0,maximum:30000}},['tasks'])
 group('route','Recommend local, serial, mixed or multi from comparable DS wall times. No grants.',{
-  task:{type:'object',properties:{localOnly:{type:'boolean'},sensitive:{type:'boolean'},authorized:{type:'boolean'},oracle:{type:'boolean'},independent:{type:'boolean'},conflict:{type:'boolean'},codexFree:{type:'boolean'},modules:{type:'integer'},localMs:{type:'number'}}},
-  history:{type:'array',items:{type:'number'}}},['task','history'])
+  workspace:ws,task:{type:'object',properties:{category:{type:'string'},localOnly:{type:'boolean'},sensitive:{type:'boolean'},authorized:{type:'boolean'},oracle:{type:'boolean'},independent:{type:'boolean'},conflict:{type:'boolean'},codexFree:{type:'boolean'},modules:{type:'integer'},localMs:{type:'number'}}},
+  history:{type:'array',items:{type:'number'}}},['task'])
+dispatchSchema.properties.policy={type:'object',properties:{localOnly:{type:'boolean'},sensitive:{type:'boolean'},authorized:{type:'boolean'},oracle:{type:'boolean'},localMs:{type:'number'}}}
 const send = body=>process.stdout.write(JSON.stringify({jsonrpc:'2.0',...body})+'\n')
 async function handle(line) {
   let m
@@ -59,8 +60,8 @@ async function handle(line) {
   try {
     if(!tool || !args || Object.keys(args).some(k=>!Object.hasOwn(tool.inputSchema.properties,k))) throw Error('Invalid tool or arguments')
     let data
-    if(name==='route')data=route(args.task,args.history)
-    else if(name==='collect')data=await collect(args.tasks,workspace,args.timeoutMs)
+    if(name==='route')data=workspace(args.workspace).memory.recommend(args.task,args.history)
+    else if(name==='collect')data=await collect(args.tasks,workspace,args.timeoutMs,args.quiet)
     else if(name==='dispatch_many')data=launchGroup(args.tasks,workspace,lanes)
     else if(name==='dispatch')data=launchGroup([args],workspace,lanes)[0]
     else if(name==='prewarm')data=workspace(args.workspace).run.warm()
