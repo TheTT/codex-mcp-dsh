@@ -1,4 +1,4 @@
-﻿import { Worker } from 'node:worker_threads'
+import { Worker } from 'node:worker_threads'
 import { createInterface } from 'node:readline'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -13,7 +13,7 @@ export function run({home, id, prompt, brief = ''}, emit) {
   const patch = join(home,'review.yml')
   const credentials = join(process.env.USERPROFILE,'.dsh','.credentials.yaml')
   writeFileSync(patch,JSON.stringify([
-    {id:'credentials',config:{path:credentials,watch:false}},
+    ...(prompt?[{id:'credentials',config:{path:credentials,watch:false}}]:[]),
     {insert:[{id:'astra-readonly',name:new URL('./guard.mjs',import.meta.url).href}]}
   ]))
   const llm = pathToFileURL(join(base,'dsh/node_modules/@deepseek-ai/dsh-llm/lib/index.js')).href
@@ -25,7 +25,8 @@ export function run({home, id, prompt, brief = ''}, emit) {
   const stop = () => {
     if (stopping) return
     stopping = true
-    rpc(4,'shutdown')
+    w.postMessage({cancel:id})
+    setTimeout(()=>{ if(w.threadId!==-1) rpc(4,'shutdown') },150).unref()
     setTimeout(()=>w.terminate(),3000).unref()
   }
   const fail = message => { failure = message; stop() }
@@ -63,8 +64,7 @@ export function run({home, id, prompt, brief = ''}, emit) {
       result=data.message.content.filter(b=>b.type==='text').map(b=>b.text).join('')
       if (result) emit({phase:'output',text:result})
     }
-    if (type==='tool/result') emit({phase:'progress',tool:data.name,failed:!!data.isError})
+    if (type==='tool/result') emit({phase:'progress',callId:data.callId,failed:!!data.isError})
   })
-  return {stop,guide:()=>w.postMessage(id)}
+  return {stop,guide:()=>w.postMessage({guide:id})}
 }
-
