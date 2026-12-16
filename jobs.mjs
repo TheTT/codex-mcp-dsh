@@ -11,6 +11,7 @@ import {executeHost} from './host.mjs'
 export class Jobs {
   constructor(root, run) {
     this.summaries=new Map()
+    this.versions=new Map()
     this.root = root
     this.run = run
     mkdirSync(root,{recursive:true})
@@ -32,7 +33,7 @@ export class Jobs {
       prompt+='\n'+(workflow==='repair'
         ?'Use project_action read_many, reproduce with listed tests, request minimal edits, rerun tests and correct failures within scope. Stop on denial.'
         :'Use index or changes to focus the review, read_many for evidence. No edits.')+
-        ' Reply only JSON {"summary":"...","files":[],"tests":[],"risks":[]}.'
+        ' Use arrays of strings. Reply only JSON {"summary":"...","files":[],"tests":[],"risks":[]}.'
     }
     const input=[prompt,brief]
     if(image!==undefined) {
@@ -48,7 +49,7 @@ export class Jobs {
       return this.inspect({id})
     }
     if(this.active) throw Error('Worker busy')
-    const access=projectAccess(project,this.summaries)
+    const access=projectAccess(project,this.summaries,this.versions)
     const session = this.run.session?.()??randomUUID()
     writeFileSync(file,JSON.stringify({hash,session,time:Date.now(),pid:process.pid,phase:'starting'})+'\n',{flag:'wx'})
     const watch = new Watch()

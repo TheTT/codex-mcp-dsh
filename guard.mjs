@@ -35,7 +35,7 @@ export async function apply(ctx) {
     if(commands.length) kinds.push('command')
     const spec={
       name:'project_action',
-      description:'read_many(files), index symbols/imports, changes vs versions, read(ifUnchanged), summary(force), edit unique text, batch distinct files, command index from 0. '+JSON.stringify(workerData.catalog),
+      description:'read_many(files), index symbols/imports, changes vs versions or last index, read(ifUnchanged), summary(force), edit unique text, batch distinct files, command index from 0. '+JSON.stringify(workerData.catalog),
       parameters:{type:'object',properties:{
         files:{type:'array',items:{type:'string'},maxItems:30},
         versions:{type:'array',items:{type:'object',properties:{file:{type:'string'},sha256:{type:'string'}},required:['file','sha256']}},

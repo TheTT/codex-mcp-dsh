@@ -54,3 +54,6 @@ Astra 负责规划、审查和验收。通过 MCP 向 DSH 进程内插件派发�
 
 - 修复预热实验出现的 no assistant text。两条 SDK attempt 均记录对冻结 tools 字段的赋值异常。改在 agent/created 用 agent.ctx.tools.restrict 收窄能力，保留执行 guard。并行基准等待所有任务结算再报告异常。
 - 新版预热 ABCD 接单耗时 12.43 / 15.08 / 14.17 / 17.65 秒，4/4 通过。B/C/D 准备另耗 6.08 / 6.23 / 6.31 秒。批量读取、索引、版本差异和预热回收已加测试。
+
+- MCP 0.3.0 增加 prewarm、dispatch_many、collect 和 route。双工作区真实改写验收 9.63 秒，逐项核准两张票，其他十个文件不变。聚合等待改为事件唤醒并清理监听器。
+- repair 实验 6 次模型调用，断言先失败再通过并独立重跑，结构化结果通过校验。batch-live 和 guide-live 通过。12 模块本地审查样例整批 43,315 字节，索引 4,164，第二次两个文件变更 589。

@@ -64,3 +64,17 @@ test('history median, disjointness, oracle and local restrictions',()=>{
  for(const o of [{localOnly:true},{sensitive:true},{oracle:false},{authorized:false},{localMs:5}])assert.equal(pick(o),'local')
  assert.equal(route(task,[]),'local')
 })
+test('incremental review returns current hunk only within the same grant',t=>{
+ const root=mkdtempSync(join(tmpdir(),'hunks-'))
+ t.after(()=>rmSync(root,{recursive:true,force:true}))
+ const file='lib.mjs',versions=new Map()
+ const grant={root,files:[file]}
+ const read=(kind,g=grant)=>JSON.parse(projectAccess(g,new Map(),versions).prepare({kind}))
+ writeFileSync(join(root,file),'header\nold\ntail')
+ read('index')
+ assert.deepEqual(read('changes'),[])
+ writeFileSync(join(root,file),'header\nnew\ntail')
+ assert.deepEqual(read('changes')[0].patch,{line:2,removed:1,added:1,current:'new',truncated:false})
+ assert.equal(read('changes',{...grant,editable:[file]})[0].patch,undefined)
+ assert.equal(JSON.stringify([...versions]).includes('old'),false)
+})

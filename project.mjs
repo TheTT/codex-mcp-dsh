@@ -4,7 +4,7 @@ import {join,isAbsolute} from 'node:path'
 import {createHash} from 'node:crypto'
 
 function requireValid(ok) { if(!ok) throw Error('Invalid project grant') }
-export function projectAccess(project,summaries=new Map()) {
+export function projectAccess(project,summaries=new Map(),versions=new Map()) {
   if(!project) return {}
   const {root,files,editable=[],commands=[]}=structuredClone(project)
   requireValid(typeof root==='string' && isAbsolute(root) && Array.isArray(files) &&
@@ -33,7 +33,7 @@ export function projectAccess(project,summaries=new Map()) {
         const text=readFileSync(locate(file),'utf8')
         requireValid(!text.includes('\0')&&!text.includes('\uFFFD'))
         return text
-      })
+      },versions,scope)
     }
     if(op.kind==='batch') {
       requireValid(Array.isArray(op.edits) && op.edits.length>=2 && op.edits.length<=8)

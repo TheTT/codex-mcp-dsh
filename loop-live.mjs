@@ -19,7 +19,7 @@ const jobs=new Jobs(resolve('.trial/loop'),run)
 const args=['--test',files[1]]
 const project={root,files,editable:files,commands:[{program:process.execPath,args}]}
 console.log(id)
-let state=jobs.dispatch({id,project,prompt:"Use project_action sequentially. Read both files. Write a regression test for sum(2,3) using assert.equal with expected 5 by replacing only // TODO (no spaces or semicolon). Run command 0 and verify failure. Fix only the arithmetic expression without spaces. Run command 0 again. Report both statuses."})
+let state=jobs.dispatch({id,project,workflow:'repair',prompt:"Use project_action sequentially. Read both files. Write a regression test for sum(2,3) using assert.equal with expected 5 by replacing only // TODO (no spaces or semicolon). Run command 0 and verify failure. Fix only the arithmetic expression without spaces. Run command 0 again. Report both statuses as strings in tests. All arrays must contain only strings."})
 let step=0
 try {
   while(!state.finished) {
@@ -52,5 +52,7 @@ try {
   }
   assert.equal(state.phase,'done')
   assert.equal(step,4)
+  assert.ok(state.report?.summary)
+  console.log('calls',state.usage.calls)
   assert.equal(spawnSync(process.execPath,args,{cwd:root}).status,0)
 } finally { if(jobs.active) jobs.cancel({id}) }
