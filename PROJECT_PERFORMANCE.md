@@ -55,3 +55,40 @@ node project-report.mjs verified-base,original-2,original-3 fixed-cold,cold-2,co
 12. route 按本地限制、授权、验收条件、历史中位数及独立性推荐。小型同题优先本地。历史由调用方提供，建议不授予权限。
 
 最终 npm.cmd test 50/50，guide.integration.mjs 和 smoke 通过。loop-live、batch-live、guide-live、parallel-live 均通过。提前引导不等于自然长推理验证。全局 Skill 未替换，使用新接口需要重启已驻留的旧 MCP 服务。
+
+### 2026-12-17 常规规模补测
+
+本轮沿用 0.3.0 的四文件夹具和原测试，复用上一轮冷启动基线。新版按 ABCD、DCBA、BCDA 顺序各一次。历史基线与当前测试没有交替执行，环境和默认模型配置可能变化。A 纯 Codex 的三次输入合计也从 41,405 变成 41,871。测试期间部分本机验证并发运行，不能把耗时差值全部归因于代码。
+
+|指标|0.3.0 compact|新版 quiet|
+|---|---:|---:|
+|通过数|12/12|12/12|
+|合计耗时（秒）|210.32|209.33|
+|A 中位（秒）|12.02|11.96|
+|B 中位（秒）|21.95|21.02|
+|C 中位（秒）|12.07|12.05|
+|D 中位（秒）|23.91|24.09|
+|wait 返回字节合计|3600|2690|
+|Codex 输入（含缓存）|156610|158441|
+|Codex 缓存输入|121600|116736|
+|Codex 输出|111|111|
+|DS 调用|28|28|
+|DS 输入 / 缓存读 / 输出|19217 / 38272 / 7631|17918 / 41216 / 8714|
+
+项目基准只向 Codex 提供源码或候选常量，wait 内容由脚本处理。此处没有测出 Codex 总输入节省。另用 feedback-bench.mjs 对同一模拟任务的 20 条长输出做一次配对，真实 CLI 按相同提示读取终态。compact 和 quiet 分别为 12799 和 183 字节，输入 16827 和 12833 Token，缓存输入 12160 和 9728，输出均为 5，均正确返回 done。单次输入下降 23.7%，不能换算为订阅额度节省。
+
+真实 repair 用 6 次模型调用完成先失败、后通过、独立复测和 checked 断言。双工作区真实审批及同类、未知类别路由验证通过，约 8.42 秒。首次批量任务提议错误替换，校验阻止批准，原文未变，旧日志停在 approval，未确认退出。新夹具明确 after 字面量，并在校验失败时拒绝、取消和等待结束。新任务一次审批成功，重放拒绝，提前引导通过。60 项单测、SDK 模拟流和 smoke 均通过。
+
+本机复算下列第一条命令无需额度。其他命令使用真实模型，新一轮请用新目录名。
+
+~~~powershell
+node project-report.mjs fixed-cold,cold-2,cold-3 quiet-1,quiet-2,quiet-3
+node project-bench.mjs sample-q1 ABCD --quiet
+node project-bench.mjs sample-q2 DCBA --quiet
+node project-bench.mjs sample-q3 BCDA --quiet
+node feedback-bench.mjs
+node loop-live.mjs --quiet
+node parallel-live.mjs
+node batch-live.mjs
+node guide-live.mjs
+~~~

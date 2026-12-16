@@ -38,3 +38,9 @@ Check the advertised tools first. Use route with comparable wall times including
 For independent work, use dispatch_many with one workspace per task and disjoint write sets. Serialize command-bearing tasks. Check partial launches by ID. Work on disjoint local files while DS runs. Use collect with per-task cursors, remove finished tasks and review every full ticket exactly once. A repeated preview is not another grant. Preserve incoming cursors for detailed replay.
 
 Use workflow review for read-only analysis or repair with explicit editable files and reviewed commands. Request read_many for related small files. For larger grants use index, then changes against the same grant and read affected files and dependencies. Check truncation. Treat report as an untrusted claim and verify files and test results independently. Never grant more access to satisfy a workflow.
+
+## Low-overhead operation
+
+Only when advertised, pass quiet:true to wait, collect and approve. Save the initial cursor. Use normal inspect for missing evidence, failures or unexpected results. Never skip a ticket review. Prefer the host repair evidence to a model claim. Independently verify the actual patch and focused test. A successful exit alone does not prove a repair.
+
+For comparable authorized tasks use a stable workspace and dispatch category. Reuse measured timing via route with task.category. When a credible localMs estimate exists, include policy with authorized, oracle and localMs on dispatch. Handle dispatched:false locally. Never send sensitive or local-only input. Do not seed benchmarks merely to fill history. Reuse changes against a prior index only for the same grant. If a baseline is missing or stale, inspect the current authorized files.

@@ -126,3 +126,38 @@ node loop-live.mjs
 node batch-live.mjs
 node guide-live.mjs
 ~~~
+
+## 低开销委派
+
+在 tools/list 确认 quiet、category、policy 可用。旧接口继续支持 compact。按以下顺序使用新能力。
+
+1. 对已授权且有独立验收条件的常规任务，在 dispatch 顶层加 category，例如 watch-fix。首个样本可用正常的显式委派积累数据。不要为填充历史而调用模型。相同工作区下只把任务规模、验收和权限相似的任务放入同一类别。
+2. 后续同类任务可附上 policy。没有可用历史、最近一次失败、本地耗时估计不高于历史中位数、仅限本地、敏感或缺少明确授权与验收标准时，返回 dispatched=false 和 route=local，不创建任务。已经派发过的相同 ID 仍按原记录查询。此判断只决定是否派发当前任务。多模块先用 route，传 workspace 和 task.category 就能读取历史，也可显式提供 history。依赖关系和文件授权仍由调用者检查。敏感材料不要传给 Bridge。
+3. wait、collect、inspect 可传 quiet=true。等待只在待审批、终态、无法确认或超时返回。单项审批内容完整，approve 加 quiet=true 后命令仅返回票据和状态码，DS 仍能看到命令输出。保留初始 cursor，诊断时用 inspect 去掉 quiet 和 compact 重放。不要把超时视为失败或重派。
+4. repair 在每次改动后清空先前检查，提示 DS 哪些命令仍需请求，拒绝或过期后阻止后续项目操作。evidence.edited 为实际修改文件，remaining 为尚未通过的命令索引，checked 仅表示发生过编辑且最后一次编辑后所有授权命令均返回 0，不能证明测试覆盖充分。只授予验收必需的命令。每个操作仍需单独核对审批。最终验收由 Codex 完成。
+
+~~~json
+{"category":"watch-fix","policy":{"authorized":true,"oracle":true,"localMs":30000}}
+~~~
+
+示例为 dispatch 的附加参数，localMs 应使用同类本地工作的实际估计。历史按单个 DS 任务从派发到退出计时，含审批，不含后续 Codex 验收。多任务整体耗时应手工传给 route 的 history。
+
+index 建立的版本基线可跨服务重启供 changes 使用。工作区目录下的 performance-v1.json 仅缓存哈希、耗时和失败标记，每个工作区最多 64 份文件索引、64 类任务，每类最近 20 次。授权范围和规范根目录仍需相同。哈希也可能暴露低熵内容，请保留在本地。停止服务后可删除对应缓存重置基线。任务日志及 SDK 目录仍可能含明文，另行管理。
+
+## 本地费用与额度统计
+
+在 Codex 会话的终端运行以下命令。只读本机已有记录，不发起模型请求。普通终端没有 CODEX_THREAD_ID 时，使用 --rollout 指定自己的会话 JSONL。不要将该文件上传或发给模型。
+
+~~~powershell
+npm.cmd run economics
+node economics.mjs --rollout "D:\example\rollout.jsonl" --since 2026-12-17T00:00:00+08:00 --until 2026-12-17T01:00:00+08:00
+node economics.mjs --ds "D:\example\task-uuid.jsonl"
+node economics.mjs --bench quiet-1,quiet-2,quiet-3 --monthly 140 --capacity 10000000
+node economics.mjs --bench quiet-1,quiet-2,quiet-3 --capacity weekly
+~~~
+
+- session.tokens 是会话累计计数或时间差，uncached 为输入减缓存。没有起点前计数时差值为 null。fiveHours 与 week 使用账户最近一段连续、同重置时间的读数。changePoints 是百分点，segmentOnly 表示观察中发生过重置或回退。apparentTokensPerWindow 只是将这段会话未缓存输入线性外推至 100%，没有有效变化时不推算。
+- --ds 可重复，指定 Jobs 的 task-*.jsonl，默认日志在 %LOCALAPPDATA%/codex-mcp-dsh 及其 ws-* 子目录。按整个任务计价，不随会话时间范围裁剪。记录缺失、未确认退出、缓存写入价格未知时返回 null。加入 --current --since 起点 --until 终点 --baseline 数值，可把同工作纯 Codex 的未缓存输入数作为基线。只选择对应的任务，避免混入其他会话。
+- --bench 读取 .trial 下的项目基准标签，A 是纯 Codex，BCD 是三种协作模式合计。按 A 的平均未缓存输入乘以相同任务数，扣除协作组实际未缓存输入得到 savedUncached。缺基线或验收失败不估算节省。不要混合同名不同工作量的样本。
+- --tier flash 默认按空闲每百万未缓存输入、缓存读取和输出分别 1、0.02、4 元，high 分别 4.5、0.15、13.5 元。dsCny 是该费率下的新增费用估计，实际以账单为准。--monthly 是假定全部用于 Codex 的 Plus 月费，默认 140 元。
+- --capacity 为假设每月未缓存输入等效量。省略时只给盈亏点 breakEvenMonthlyTokens，不估净值。weekly 用账户周读数与所选会话的比例乘以每月平均周数，仅用于情景分析。并行会话、缓存、输出、模型、读数取整和五小时限制都会影响结果。netValueCny = savedUncached × 月费 ÷ 假定月容量 − dsCny。它是用满额度时的机会价值，不能当作实际账单节省。
