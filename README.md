@@ -2,7 +2,29 @@
 
 Codex Astra 规划和验收，通过 MCP stdio 让 DeepSeek V4.1 Flash 做审查、测试设计和经批准的修改。用户从 Codex 交互，无需微信、桌面 DSH Host 或另一套手机服务。
 
-## 运行与验证
+## 推荐安装方式 · 让一个 Codex 会话完成配置
+
+在 Windows 上把仓库放在长期保留的目录，用 Codex 打开仓库，向一个会话发送下面这段话。
+
+> 请阅读本仓库 README.md 和 setup.mjs，将 DSH Bridge 安装到当前用户全局。检查 Node、Codex CLI 和 DSH，运行 install.cmd，保留已有 MCP、Skill 和 AGENTS.md 配置。运行 npm.cmd test 和 npm.cmd run smoke，核对 dsh 的启动路径、全局 Skill 和委派规则。不要读取或复制密钥，不调用付费模型。发现同名冲突时先说明差异，不要覆盖。
+
+升级时先将仓库更新到已审查的目标版本，再告诉会话“请运行 upgrade.cmd 并验证全局配置”。卸载时告诉会话“请运行 uninstall.cmd，核对安装前的配置已恢复”。MCP 直接引用仓库中的 server.mjs，卸载前请保留仓库。
+
+## 一键脚本
+
+已安装 Node.js、npm 和 Codex CLI 后，在仓库根目录按需选择一条命令。
+
+| 操作 | PowerShell | 行为 |
+|---|---|---|
+| 安装 | <code>.\install.cmd</code> | 缺少 DSH 时安装固定版本，注册 dsh，安装全局 Skill，合并规则 |
+| 升级 | <code>.\upgrade.cmd</code> | 同步当前仓库版本，可重复执行，不自动拉取代码 |
+| 卸载 | <code>.\uninstall.cmd</code> | 撤销本安装器管理的变更，保留原有注册、用户文件、DSH、凭据和日志 |
+
+默认使用当前用户的 <code>~/.codex</code>，设置 CODEX_HOME 后以它为准。脚本使用 Windows 默认用户级 npm 目录中的 Codex CLI。其他 npm 安装路径可将 CODEX_CLI_JS 指向 Codex 的 bin/codex.js。系统已有不同版本的 DSH 时会停止，避免影响其他项目。首次需按 DSH 原生流程登录。配置完成后重启旧 MCP 服务，开启新会话确认 dsh 工具和 dsh-review 可用。
+
+安装器保留同路径的已有 dsh，遇到禁用、异路径注册或无法识别的同名 Skill 时停止。AGENTS.md 只追加缺失段落，使用注释标记管理。安装状态和原 Skill 备份位于 CODEX_HOME 下的 codex-mcp-dsh-install.json，请保留在本机。受管内容被手动修改时先核对并保留自己的改动，再处理冲突。旧版手工安装的内容在卸载时会恢复。离线测试不会使用模型额度。
+
+## 手动安装与验证
 
 Windows PowerShell，使用默认用户级 npm 全局目录。已测试 Node 24.20.0、npm 11.19.0、Git 2.55.0.windows.1、@deepseek-ai/dsh 0.2.2-rc.5。项目无 npm 运行时或开发依赖。外部 DSH 提供同版 dsh-llm、dsh-agent、dsh-tools、dsh-sdk-protocol、dsh-sdk-jsonrpc-server、dsh-credentials-local 和 dsh-llm-deepseek 等插件。模型路由为 deepseek-official / deepseek-flash。Node 入口依赖 Windows 的 APPDATA、LOCALAPPDATA 和 USERPROFILE。
 
@@ -16,7 +38,7 @@ npm.cmd run smoke
 codex.cmd mcp add dsh -- (Get-Command node.exe).Source (Resolve-Path server.mjs).Path
 ~~~
 
-按 DSH 原生方式登录。插件让原生凭据服务使用用户主目录下 .dsh/.credentials.yaml，不复制密钥。该服务需要在旁边创建锁文件。仅允许写仓库的沙箱会报 EPERM。离线 smoke 不使用已有认证。可将 skills/dsh-review 复制到 ~/.codex/skills/，将 delegation.md 内容合并至 ~/.codex/AGENTS.md。重启 MCP 服务并开启新会话后，Codex 可主动选择委派。简单任务、敏感材料和仅限本地的工作跳过委派。移动仓库后需更新注册路径。卸载用 codex.cmd mcp remove dsh，并移除安装的 Skill 和对应全局指令。
+按 DSH 原生方式登录。插件让原生凭据服务使用用户主目录下 .dsh/.credentials.yaml，不复制密钥。该服务需要在旁边创建锁文件。仅允许写仓库的沙箱会报 EPERM。离线 smoke 不使用已有认证。可将 skills/dsh-review 复制到 ~/.codex/skills/，将 delegation.md 内容合并至 ~/.codex/AGENTS.md。重启 MCP 服务并开启新会话后，Codex 可主动选择委派。简单任务、敏感材料和仅限本地的工作跳过委派。移动仓库后需更新注册路径。仅对手动安装，卸载时用 codex.cmd mcp remove dsh 并移除自己添加的 Skill 和规则。
 
 node live.mjs 使用真实模型并计费。它仅发送示例任务，核对固定程序和参数，批准示例语法检查并验证返回 ORCHID。已验证 Windows 上的初始化、真实工具循环、单次批准和结果回传。模拟测试覆盖超时、重复请求、取消、断线、审批和推理计时。
 
