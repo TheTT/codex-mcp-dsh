@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { mkdirSync, writeFileSync, readFileSync } from 'node:fs'
 
-export function run({home, id, prompt, brief = '',image}, emit) {
+export function run({home, id, prompt, brief = '',image,catalog}, emit) {
   const base = join(process.env.APPDATA,'npm/node_modules/@deepseek-ai')
   const bin = join(base,'dsh/lib/bin.js')
   const pkg = JSON.parse(readFileSync(join(base,'dsh/package.json')))
@@ -18,7 +18,7 @@ export function run({home, id, prompt, brief = '',image}, emit) {
   ]))
   const llm = pathToFileURL(join(base,'dsh/node_modules/@deepseek-ai/dsh-llm/lib/index.js')).href
   const w = new Worker(bin,{argv:['sdk','--patch',patch],stdin:true,stdout:true,stderr:true,
-    env:{...process.env,DSH_HOME:home},workerData:{brief,llm}})
+    env:{...process.env,DSH_HOME:home},workerData:{brief,llm,catalog}})
   let guarded = false, result, failure, stopping = false
   const send = body => w.stdin.write(JSON.stringify({jsonrpc:'2.0',...body})+'\n')
   const rpc = (id,method,params={}) => send({id,method,params})

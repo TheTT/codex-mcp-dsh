@@ -13,11 +13,14 @@ function workspace(key='default') {
 const id={type:'string',pattern:'^[a-z0-9_-]{1,64}$'}
 const cursor={type:'integer',minimum:0}
 const tools=[
-  ['dispatch','Start one read-only DeepSeek review. Reuse the same id on retry. No secrets.',{prompt:{type:'string'},brief:{type:'string'},
+  ['dispatch','Delegate a bounded task to DeepSeek. Optional project grants listed files and commands. Reuse the same id on retry. No secrets.',{prompt:{type:'string'},brief:{type:'string'},
+    project:{type:'object',required:['root','files'],additionalProperties:false,properties:{
+      root:{type:'string'},files:{type:'array',items:{type:'string'}},editable:{type:'array',items:{type:'string'}},
+      commands:{type:'array',items:{type:'object',required:['program','args'],properties:{program:{type:'string'},args:{type:'array',items:{type:'string'}}}}}}},
     image:{type:'object',properties:{data:{type:'string',maxLength:4000000},mimeType:{enum:['image/png','image/jpeg','image/webp','image/gif']}},required:['data','mimeType'],additionalProperties:false}}],
   ['inspect','Read task state and new events.',{cursor}],
   ['wait','Wait for new events. Timeout does not cancel.',{cursor,timeoutMs:{type:'integer',minimum:0,maximum:30000}}],
-  ['approve','Decide a pending syntax check after reviewing program, arguments, cwd, scope and stdin.',{ticket:{type:'string'},allow:{type:'boolean'}}],
+  ['approve','Decide a pending edit or command after reviewing program, arguments, cwd, scope, stdin or exact edit.',{ticket:{type:'string'},allow:{type:'boolean'}}],
   ['cancel','Request stop. Check finished for confirmation.',{}]
 ].map(([name,description,props])=>({name,description,inputSchema:{type:'object',properties:{id,workspace:{type:'string',pattern:'^[a-z0-9_-]{1,48}$'},...props},
   required:name==='approve'?['id','ticket','allow']:name==='dispatch'?['id','prompt']:['id'],additionalProperties:false}}))

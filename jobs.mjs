@@ -4,6 +4,7 @@ import {join} from 'node:path'
 import {setTimeout as sleep} from 'node:timers/promises'
 import {Watch} from './watch.mjs'
 
+import {projectAccess} from './project.mjs'
 import {spawnSync} from 'node:child_process'
 
 export class Jobs {
@@ -18,7 +19,7 @@ export class Jobs {
     return join(this.root,'task-'+id+'.jsonl')
   }
 
-  dispatch({id,prompt,brief='',image}) {
+  dispatch({id,prompt,brief='',image,project}) {
     const file = this.file(id)
     if(typeof prompt!=='string'||!prompt.trim()||typeof brief!=='string'||prompt.length+brief.length>100000)
       throw Error('Expected text, up to 100000 characters')
@@ -29,12 +30,14 @@ export class Jobs {
         Buffer.from(image.data,'base64').toString('base64')!==image.data) throw Error('Invalid image')
       input.push(image.mimeType,image.data)
     }
+    if(project) input.push(project)
     const hash = createHash('sha256').update(JSON.stringify(input)).digest('hex')
     if(existsSync(file)) {
       if(this.records(id)[0].hash!==hash) throw Error('Task id already used')
       return this.inspect({id})
     }
     if(this.active) throw Error('Worker busy')
+    const access=projectAccess(project)
     const session = randomUUID()
     writeFileSync(file,JSON.stringify({hash,session,pid:process.pid,phase:'starting'})+'\n',{flag:'wx'})
     const watch = new Watch()
@@ -46,15 +49,22 @@ export class Jobs {
       if(data.request && !job.reason && this.active===job) {
         if(job.pending) return job.worker.answer(data.request,'busy')
         const ticket=data.request
-        const approval={ticket,program:process.execPath,args:['--check','--input-type=module','-'],
+        if(data.operation) {
+          try {
+            const action=access.prepare(data.operation)
+            if(typeof action==='string') return job.worker.answer(ticket,action)
+            data.action=action
+          } catch { return job.worker.answer(ticket,'Out of scope or stale input') }
+        }
+        const approval=data.action?{...data.action.preview,ticket,expires:Date.now()+60000}:{ticket,program:process.execPath,args:['--check','--input-type=module','-'],
           cwd:home,scope:'syntax only',stdin:brief,expires:Date.now()+60000}
         const finish=answer=>{
           clearTimeout(job.timeout)
           job.pending=null
           job.worker.answer(ticket,answer)
-          emit({phase:'progress',tool:'check_js',ticket,answer})
+          emit({phase:'progress',tool:approval.kind??'check_js',ticket,answer})
         }
-        job.pending={approval,finish}
+        job.pending={approval,finish,action:data.action}
         job.timeout=setTimeout(()=>finish('expired'),60000)
         data={phase:'approval',approval}
       }
@@ -77,7 +87,7 @@ export class Jobs {
       job.worker.stop()
     }
     try {
-      job.worker=this.run({id:session,home,prompt,brief,image},emit)
+      job.worker=this.run({id:session,home,prompt,brief,image,catalog:access.catalog},emit)
       if(this.active===job) job.timer=setInterval(()=>{
         if(job.reason) return
         const action=watch.tick()
@@ -111,7 +121,7 @@ export class Jobs {
     if(a && b && [a,b].every(v=>Number.isFinite(+v)&&+v>=0))
       usage.estimatedCost=(usage.inputTokens*a+usage.outputTokens*b)/1e6
     return {id,usage,phase:!last.exit&&!local?'unconfirmed':phase,cursor:events.length,
-      events:events.slice(cursor).map(({hash,pid,session,...event})=>event),
+      events:events.slice(cursor).map(({hash,pid,session,result,text,...event})=>event),
       finished:!!last.exit,result:last.result,error:last.error}
   }
 
@@ -135,6 +145,11 @@ export class Jobs {
     let answer='denied'
     if(allow && Date.now()<expires && !job.reason) {
       job.pending=null
+      if(pending.action) {
+        try { answer=pending.action.execute() } catch { answer='failed or stale' }
+        pending.finish(answer)
+        return {ticket,answer}
+      }
       const result=spawnSync(program,args,{cwd,input:stdin,timeout:5000,windowsHide:true,
         shell:false,env:{SystemRoot:process.env.SystemRoot},encoding:'utf8'})
       answer=result.error?'check unavailable':result.status===0?'valid':'invalid'
