@@ -1,4 +1,4 @@
-import { Worker } from 'node:worker_threads'
+﻿import { Worker } from 'node:worker_threads'
 import { createInterface } from 'node:readline'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -11,7 +11,11 @@ export function run({home, id, prompt, brief = ''}, emit) {
   if (pkg.version !== '0.2.2-rc.5') throw Error('Unsupported DSH version')
   mkdirSync(home,{recursive:true})
   const patch = join(home,'review.yml')
-  writeFileSync(patch,'- insert:\n    - id: astra-readonly\n      name: '+JSON.stringify(new URL('./guard.mjs', import.meta.url).href)+'\n')
+  const credentials = join(process.env.USERPROFILE,'.dsh','.credentials.yaml')
+  writeFileSync(patch,JSON.stringify([
+    {id:'credentials',config:{path:credentials,watch:false}},
+    {insert:[{id:'astra-readonly',name:new URL('./guard.mjs',import.meta.url).href}]}
+  ]))
   const llm = pathToFileURL(join(base,'dsh/node_modules/@deepseek-ai/dsh-llm/lib/index.js')).href
   const w = new Worker(bin,{argv:['sdk','--patch',patch],stdin:true,stdout:true,stderr:true,
     env:{...process.env,DSH_HOME:home},workerData:{brief,llm}})
@@ -63,3 +67,4 @@ export function run({home, id, prompt, brief = ''}, emit) {
   })
   return {stop,guide:()=>w.postMessage(id)}
 }
+
