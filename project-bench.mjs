@@ -1,6 +1,6 @@
 import {warmRunner} from './warm.mjs'
 import {setTimeout as sleep} from 'node:timers/promises'
-﻿import {Jobs} from './jobs.mjs'
+import {Jobs} from './jobs.mjs'
 
 import {counters} from './codex-usage.mjs'
 import {resolve,join} from 'node:path'
@@ -12,12 +12,13 @@ import assert from 'node:assert/strict'
 const [label,modes='ABCD']=process.argv.slice(2)
 assert.match(label||'',/^[a-z0-9-]+$/)
 const base=resolve('.trial',label)
+mkdirSync(resolve('.trial'),{recursive:true})
 mkdirSync(base)
 const keys=['watch','usage']
-const hashes=['E2B5C4340781DA02820111EBE5A47A82712C7F1C724A1BD28CE50264B17314A1','2F2D4D2AE793D8CC22F7EF40048DEA0B47E88F0DF91ABDE895553B8385DD379B','F472CA95CDAD10A0076555C4277A6B44FAE50E067D0E43C51B0B778D9E43374C','DCAD3F82F4A6E5A9E8AD3DB9B161DCF8AD9F8F3C3AFA1DE68D4DCD6E4DF369D1']
+const hashes=["36E12C350532FA99E6A8D9C29A1FB74F78F4C6CBDE6002DFC1509EAAE5996EA0","0C5D4B4A7B1FAE92A79F2247F56F90ADF3FC50796614E436AEC49581E085B699","90622A76EE1FE8677520486EF8069BD05425B7D5F295398D5606E79C38882965","18788D2D3A2C726526B7255EB18CBD8300DEBFBED3830D9ED35D54335E28EEEC"]
 const snapshot={}
 for(const suffix of ['.mjs','.test.mjs'])for(const key of keys){
- const file=key+suffix,src=readFileSync(file,'utf8')
+ const file=key+suffix,src=readFileSync(file,'utf8').replaceAll('\r\n','\n')
  assert.equal(createHash('sha256').update(src).digest('hex').toUpperCase(),hashes.shift())
  snapshot[file]=src
 }
