@@ -7,7 +7,12 @@ export class Watch {
     if (this.phase === phase || this.phase === 'stopping') return
     this.phase = phase
     this.start = now
-    this.guided = false
+    this.attempts = 0
+    this.pending = false
+  }
+  receipt({guide,segment,attempt}) {
+    if(this.phase!=='reasoning' || segment!==this.start || attempt!==this.attempts) return
+    if(guide==='failed'||guide==='missing agent') this.pending=false
   }
   tick(now = performance.now()) {
     if (this.phase !== 'reasoning') return
@@ -16,8 +21,9 @@ export class Watch {
       this.set('stopping', now)
       return 'checkpoint-stop'
     }
-    if (elapsed >= 90000 && !this.guided) {
-      this.guided = true
+    if (elapsed >= 90000 && !this.pending && this.attempts<2) {
+      this.pending = true
+      this.attempts++
       return 'guide'
     }
   }

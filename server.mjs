@@ -18,8 +18,8 @@ const tools=[
       root:{type:'string'},files:{type:'array',items:{type:'string'}},editable:{type:'array',items:{type:'string'}},
       commands:{type:'array',items:{type:'object',required:['program','args'],properties:{program:{type:'string'},args:{type:'array',items:{type:'string'}}}}}}},
     image:{type:'object',properties:{data:{type:'string',maxLength:4000000},mimeType:{enum:['image/png','image/jpeg','image/webp','image/gif']}},required:['data','mimeType'],additionalProperties:false}}],
-  ['inspect','Read task state and new events.',{cursor}],
-  ['wait','Wait for new events. Timeout does not cancel.',{cursor,timeoutMs:{type:'integer',minimum:0,maximum:30000}}],
+  ['inspect','Read task state and new events.',{compact:{type:"boolean"},cursor}],
+  ['wait','Wait for new events. Timeout does not cancel.',{compact:{type:"boolean"},cursor,timeoutMs:{type:'integer',minimum:0,maximum:30000}}],
   ['approve','Decide a pending edit or command after reviewing program, arguments, cwd, scope, stdin or exact edit.',{ticket:{type:'string'},allow:{type:'boolean'}}],
   ['cancel','Request stop. Check finished for confirmation.',{}]
 ].map(([name,description,props])=>({name,description,inputSchema:{type:'object',properties:{id,workspace:{type:'string',pattern:'^[a-z0-9_-]{1,48}$'},...props},
@@ -32,7 +32,7 @@ async function handle(line) {
   if(!m||m.jsonrpc!=='2.0'||typeof m.method!=='string') return send({id:null,error:{code:-32600,message:'Invalid request'}})
   if(m.id==null) return
   const reply=result=>send({id:m.id,result})
-  if(m.method==='initialize') return reply({protocolVersion:'2025-06-18',capabilities:{tools:{}},serverInfo:{name:'codex-mcp-dsh',version:'0.1.0'}})
+  if(m.method==='initialize') return reply({protocolVersion:'2025-06-18',capabilities:{tools:{}},serverInfo:{name:'codex-mcp-dsh',version:'0.2.0'}})
   if(m.method==='ping') return reply({})
   if(m.method==='tools/list') return reply({tools})
   if(m.method!=='tools/call') return send({id:m.id,error:{code:-32601,message:'Unknown method'}})

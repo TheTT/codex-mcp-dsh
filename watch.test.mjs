@@ -24,3 +24,19 @@ for (const [name, steps, expected] of [
   }
   assert.deepEqual(actions.filter(Boolean), expected)
 })
+
+for(const guide of ['missing agent','failed','queued','uncertain']) {
+  test('guide receipt '+guide,()=>{
+    const w=new Watch()
+    w.set('reasoning',0)
+    assert.equal(w.tick(90000),'guide')
+    w.receipt({guide:'failed',segment:-1,attempt:1})
+    assert.equal(w.tick(95000),undefined)
+    w.receipt({guide,segment:0,attempt:1})
+    const retry=['missing agent','failed'].includes(guide)
+    assert.equal(w.tick(100000),retry?'guide':undefined)
+    if(retry) w.receipt({guide:'failed',segment:0,attempt:2})
+    assert.equal(w.tick(145000),undefined)
+    assert.equal(w.tick(150000),'checkpoint-stop')
+  })
+}

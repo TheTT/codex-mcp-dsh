@@ -6,10 +6,11 @@ import {setTimeout as sleep} from 'node:timers/promises'
 import {Watch} from './watch.mjs'
 
 import {projectAccess} from './project.mjs'
-import {spawnSync} from 'node:child_process'
+import {executeHost} from './host.mjs'
 
 export class Jobs {
   constructor(root, run) {
+    this.summaries=new Map()
     this.root = root
     this.run = run
     mkdirSync(root,{recursive:true})
@@ -38,20 +39,24 @@ export class Jobs {
       return this.inspect({id})
     }
     if(this.active) throw Error('Worker busy')
-    const access=projectAccess(project)
+    const access=projectAccess(project,this.summaries)
     const session = randomUUID()
-    writeFileSync(file,JSON.stringify({hash,session,pid:process.pid,phase:'starting'})+'\n',{flag:'wx'})
+    writeFileSync(file,JSON.stringify({hash,session,time:Date.now(),pid:process.pid,phase:'starting'})+'\n',{flag:'wx'})
     const watch = new Watch()
-    const log = data=>appendFileSync(file,JSON.stringify({...data,time:Date.now()})+'\n')
+    const log = data=>{
+      appendFileSync(file,JSON.stringify({...data,time:Date.now()})+'\n')
+      for(const wake of job.waiters) wake()
+    }
     const start = performance.now()
-    const job = this.active = {id,watch}
+    const job = this.active = {id,watch,waiters:new Set()}
+    const queued = new Set()
     const home=join(this.root,'sdk',session)
     const poll=()=>{
       if(job.reason || job!==this.active) return
       const action=watch.tick()
       if(action==='guide') {
-        log({guide:'requested',segment:watch.start})
-        job.worker.guide(watch.start)
+        log({guide:'requested',segment:watch.start,attempt:watch.attempts})
+        job.worker.guide(watch.start,watch.attempts)
       }
       if(action==='checkpoint-stop'||performance.now()-start>=600000)
         job.stop(action==='checkpoint-stop'?'reasoning limit':'task limit')
@@ -62,7 +67,7 @@ export class Jobs {
       if(!data.exit && !job.reason && watch.expired()) poll()
       if(data.request && job.reason) return
       if(data.request && !job.reason && this.active===job) {
-        if(job.pending) return job.worker.answer(data.request,'busy')
+        if(job.pending||job.command) return job.worker.answer(data.request,'busy')
         const ticket=data.request
         if(data.operation) {
           try {
@@ -84,7 +89,9 @@ export class Jobs {
         data={phase:'approval',approval}
       }
       if(this.active!==job) return
+      if(data.exit && job.command) { job.exit=data; return }
       if(data.exit) {
+        for(const segment of queued) log({guide:'unconfirmed',segment})
         clearTimeout(job.deadline)
         clearTimeout(job.guideTimer)
         clearTimeout(job.timeout)
@@ -92,6 +99,9 @@ export class Jobs {
         this.active=null
         log({...data,forced:!!job.forced,phase:job.reason?'cancelled':data.error?'failed':'done',reason:job.reason})
       } else if(!job.reason) {
+        if(data.guide) watch.receipt(data)
+        if(data.guide==='queued') queued.add(data.segment)
+        if(data.guide==='in-request') queued.delete(data.segment)
         if(data.phase && data.phase!==watch.phase) {
           clearTimeout(job.deadline)
           clearTimeout(job.guideTimer)
@@ -104,9 +114,11 @@ export class Jobs {
         log(data)
       }
     }
+    job.emit=emit
     job.stop = reason=>{
       if(job.reason) return
       job.reason=reason
+      job.command?.abort()
       job.pending?.finish("denied")
       log({phase:'stopping',reason,lastPhase:reason==='reasoning limit'?'reasoning':watch.phase,elapsedMs:performance.now()-start})
       job.worker.stop()
@@ -124,7 +136,7 @@ export class Jobs {
     return lines.map(line=>JSON.parse(line))
   }
 
-  inspect({id,cursor=0}) {
+  inspect({id,cursor=0,compact=false}) {
     const events=this.records(id)
     if(!Number.isSafeInteger(cursor)||cursor<0||cursor>events.length) throw Error('Invalid cursor')
     const last=events.at(-1)
@@ -132,7 +144,14 @@ export class Jobs {
     const local=this.active?.id===id
     const usage=summarize(events)
     return {id,usage,phase:!last.exit&&!local?'unconfirmed':phase,cursor:events.length,
-      events:events.slice(cursor).map(({hash,pid,session,result,text,...event})=>event),
+      events:events.slice(cursor).map(({hash,pid,session,result,text,...event})=>{
+        if(!compact||event.approval)return event
+        if(event.answer?.length>512) {
+          event.answerBytes=Buffer.byteLength(event.answer)
+          event.answer=event.answer.slice(0,256)+'…'+event.answer.slice(-256)
+        }
+        return event
+      }).filter(e=>!compact||e.approval||e.error||e.failed||e.answer||e.exit||e.guide||e.reason),
       finished:!!last.exit,result:last.result,error:last.error}
   }
 
@@ -142,8 +161,19 @@ export class Jobs {
     const end=performance.now()+timeoutMs
     for(;;) {
       const state=this.inspect(args)
-      if(state.finished||state.cursor>cursor||performance.now()>=end) return state
-      await sleep(100)
+      if(state.finished||(state.cursor>cursor&&(!args.compact||state.events.length))||performance.now()>=end) return state
+      const job=this.active
+      const delay=Math.max(1,end-performance.now())
+      if(job?.id!==args.id) await sleep(Math.min(100,delay))
+      else await new Promise(resolve=>{
+        const wake=()=>{
+          clearTimeout(timer)
+          job.waiters.delete(wake)
+          resolve()
+        }
+        const timer=setTimeout(wake,delay)
+        job.waiters.add(wake)
+      })
     }
   }
 
@@ -152,18 +182,25 @@ export class Jobs {
     const pending=job?.pending
     if(!pending || job.id!==id || pending.approval.ticket!==ticket || typeof allow!=='boolean')
       throw Error('No matching approval')
-    const {program,args,cwd,stdin,expires}=pending.approval
+    const {expires}=pending.approval
     let answer='denied'
     if(allow && Date.now()<expires && !job.reason) {
       job.pending=null
+      clearTimeout(job.timeout)
+      if(!pending.action||pending.approval.kind==='command') {
+        const control=job.command=new AbortController()
+        return executeHost(pending.approval,control.signal).catch(()=>'failed or stale').then(answer=>{
+          job.command=null
+          if(job.exit) job.emit(job.exit)
+          else if(!job.reason) pending.finish(answer)
+          return {ticket,answer}
+        })
+      }
       if(pending.action) {
         try { answer=pending.action.execute() } catch { answer='failed or stale' }
         pending.finish(answer)
         return {ticket,answer}
       }
-      const result=spawnSync(program,args,{cwd,input:stdin,timeout:5000,windowsHide:true,
-        shell:false,env:{SystemRoot:process.env.SystemRoot},encoding:'utf8'})
-      answer=result.error?'check unavailable':result.status===0?'valid':'invalid'
     }
     pending.finish(answer)
     return {ticket,answer}

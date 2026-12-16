@@ -13,12 +13,12 @@ export function run({home, id, prompt, brief = '',image,catalog,stallTest=false}
   const patch = join(home,'review.yml')
   const credentials = join(process.env.USERPROFILE,'.dsh','.credentials.yaml')
   writeFileSync(patch,JSON.stringify([
-    ...(prompt?[{id:'credentials',config:{path:credentials,watch:false}}]:[]),
+    ...(prompt && stallTest!=='resume'?[{id:'credentials',config:{path:credentials,watch:false}}]:[]),
     {insert:[{id:'astra-readonly',name:new URL('./guard.mjs',import.meta.url).href}]}
   ]))
   const llm = pathToFileURL(join(base,'dsh/node_modules/@deepseek-ai/dsh-llm/lib/index.js')).href
   const w = new Worker(bin,{argv:['sdk','--patch',patch],stdin:true,stdout:true,stderr:true,
-    env:{...process.env,DSH_HOME:home},workerData:{brief,llm,catalog,stallTest}})
+    env:{...process.env,DSH_HOME:home,...(catalog && process.env.DSH_COMPILE_CACHE==='1'?{NODE_COMPILE_CACHE:join(home,'..','compile-cache')}:{})},workerData:{brief,llm,catalog,stallTest}})
   let guarded = false, result, failure, stopping = false
   const send = body => w.stdin.write(JSON.stringify({jsonrpc:'2.0',...body})+'\n')
   const rpc = (id,method,params={}) => send({id,method,params})
@@ -73,5 +73,5 @@ export function run({home, id, prompt, brief = '',image,catalog,stallTest=false}
     }
     if (type==='tool/result') emit({phase:'progress',callId:data.callId,failed:!!data.isError})
   })
-  return {stop,answer:(ticket,answer)=>w.postMessage({ticket,answer}),guide:segment=>w.postMessage({guide:id,segment})}
+  return {stop,answer:(ticket,answer)=>w.postMessage({ticket,answer}),guide:(segment,attempt)=>w.postMessage({guide:id,segment,attempt})}
 }

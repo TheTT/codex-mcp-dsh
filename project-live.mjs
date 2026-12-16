@@ -26,7 +26,7 @@ try {
       } else {
         assert.equal(a.program,process.execPath)
         assert.deepEqual(a.args,['--check','sample.js'])
-        checked=JSON.parse(jobs.approve({id,ticket:a.ticket,allow:true}).answer).status===0
+        checked=JSON.parse((await jobs.approve({id,ticket:a.ticket,allow:true})).answer).status===0
       }
     }
   }

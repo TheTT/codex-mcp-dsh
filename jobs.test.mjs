@@ -99,3 +99,41 @@ test('late phase change cannot erase elapsed reasoning',t=>{
   assert.deepEqual(counts(),[1,1])
   send({exit:true})
 })
+test('cancel preserves unresolved guide status across phase changes',t=>{
+  const {jobs,args,send}=setup(t)
+  send({guide:'queued',segment:1})
+  send({phase:'output'})
+  send({guide:'in-request',segment:1})
+  send({guide:'queued',segment:2})
+  jobs.cancel(args)
+  send({exit:true})
+  const {events}=jobs.inspect(args)
+  assert.deepEqual(events.filter(e=>e.guide==='unconfirmed').map(e=>e.segment),[2])
+})
+
+test('one batch ticket shows all edits and cannot be replayed',async t=>{
+  const {writeFileSync,readFileSync}=await import('node:fs')
+  const root=mkdtempSync(join(tmpdir(),'approval-'))
+  t.after(()=>rmSync(root,{recursive:true,force:true}))
+  const files=['one.md','two.md']
+  const edits=files.map(file=>({file,before:'old',after:'new'}))
+  for(const file of files) writeFileSync(join(root,file),'old')
+  let send
+  const jobs=new Jobs(root,(_,emit)=>{
+    send=emit
+    return {answer(){}}
+  })
+  const id='batch'
+  jobs.dispatch({id,prompt:'fixture',project:{root,files,editable:files}})
+  try {
+    for(const allow of [false,true]) {
+      const ticket=String(allow)
+      send({request:ticket,operation:{kind:'batch',edits}})
+      const preview=jobs.inspect({id}).events.at(-1).approval
+      assert.deepEqual(preview.edits.map(({file,before,after})=>({file,before,after})),edits)
+      assert.equal(jobs.approve({id,ticket,allow}).answer,allow?'applied':'denied')
+      assert.throws(()=>jobs.approve({id,ticket,allow:true}),/No matching approval/)
+      for(const file of files) assert.equal(readFileSync(join(root,file),'utf8'),allow?'new':'old')
+    }
+  } finally {send({exit:true})}
+})
