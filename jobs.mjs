@@ -4,6 +4,8 @@ import {join} from 'node:path'
 import {setTimeout as sleep} from 'node:timers/promises'
 import {Watch} from './watch.mjs'
 
+import {spawnSync} from 'node:child_process'
+
 export class Jobs {
   constructor(root, run) {
     this.root = root
@@ -32,9 +34,26 @@ export class Jobs {
     const log = data=>appendFileSync(file,JSON.stringify({...data,time:Date.now()})+'\n')
     const start = performance.now()
     const job = this.active = {id,watch}
+    const home=join(this.root,'sdk')
     const emit = data=>{
+      if(data.request && !job.reason && this.active===job) {
+        if(job.pending) return job.worker.answer(data.request,'busy')
+        const ticket=data.request
+        const approval={ticket,program:process.execPath,args:['--check','--input-type=module','-'],
+          cwd:home,scope:'syntax only',stdin:brief,expires:Date.now()+60000}
+        const finish=answer=>{
+          clearTimeout(job.timeout)
+          job.pending=null
+          job.worker.answer(ticket,answer)
+          emit({phase:'progress',tool:'check_js',ticket,answer})
+        }
+        job.pending={approval,finish}
+        job.timeout=setTimeout(()=>finish('expired'),60000)
+        data={phase:'approval',approval}
+      }
       if(this.active!==job) return
       if(data.exit) {
+        clearTimeout(job.timeout)
         clearInterval(job.timer)
         this.active=null
         log({...data,phase:job.reason?'cancelled':data.error?'failed':'done',reason:job.reason})
@@ -46,6 +65,7 @@ export class Jobs {
     job.stop = reason=>{
       if(job.reason) return
       job.reason=reason
+      job.pending?.finish("denied")
       log({phase:'stopping',reason})
       job.worker.stop()
     }
@@ -88,6 +108,23 @@ export class Jobs {
       if(state.finished||state.cursor>cursor||performance.now()>=end) return state
       await sleep(100)
     }
+  }
+
+  approve({id,ticket,allow}) {
+    const job=this.active
+    const pending=job?.pending
+    if(!pending || job.id!==id || pending.approval.ticket!==ticket || typeof allow!=='boolean')
+      throw Error('No matching approval')
+    const {program,args,cwd,stdin,expires}=pending.approval
+    let answer='denied'
+    if(allow && Date.now()<expires && !job.reason) {
+      job.pending=null
+      const result=spawnSync(program,args,{cwd,input:stdin,timeout:5000,windowsHide:true,
+        shell:false,env:{SystemRoot:process.env.SystemRoot},encoding:'utf8'})
+      answer=result.error?'check unavailable':result.status===0?'valid':'invalid'
+    }
+    pending.finish(answer)
+    return {ticket,answer}
   }
 
   cancel(args) {

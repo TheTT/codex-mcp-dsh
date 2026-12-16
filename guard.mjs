@@ -1,11 +1,12 @@
 import { parentPort, workerData } from 'node:worker_threads'
+import {randomUUID} from 'node:crypto'
 export const name = 'astra-readonly'
 export const inject = ['tools', 'agents']
 export function apply(ctx) {
   const report = phase => parentPort.postMessage({phase})
   ctx.tools.guard(exec => {
     report('tool')
-    if (exec.name !== 'read_brief') return 'Disabled in Astra review mode'
+    if (!['read_brief','check_js'].includes(exec.name)) return 'Disabled in Astra review mode'
   })
   ctx.tools.register({
     name: 'read_brief',
@@ -15,6 +16,25 @@ export function apply(ctx) {
     async execute() {
       parentPort.postMessage({phase:'progress',tool:'read_brief',result:workerData.brief})
       return workerData.brief
+    }
+  })
+  const pending = new Map()
+  parentPort.on('message', ({ticket,answer})=>pending.get(ticket)?.(answer))
+  ctx.tools.register({
+    name:'check_js', description:'Ask Astra to syntax-check the supplied brief as JavaScript without execution.',
+    parameters:{type:'object',properties:{},additionalProperties:false},
+    output:{schema:{type:'string'},render:(_,text)=>[{type:'text',text}]},
+    async execute() {
+      const ticket=randomUUID()
+      return new Promise(resolve=>{
+        const timer=setTimeout(()=>pending.get(ticket)?.('expired'),61000)
+        pending.set(ticket,answer=>{
+          clearTimeout(timer)
+          pending.delete(ticket)
+          resolve(answer)
+        })
+        parentPort.postMessage({request:ticket})
+      })
     }
   })
   ctx.on('llm/stream', async function* (_, next) {
@@ -31,6 +51,7 @@ export function apply(ctx) {
     report('waiting')
   })
   parentPort.on('message', async ({guide,cancel}) => {
+    if (!guide && !cancel) return
     const agent = ctx.agents.get(guide ?? cancel)
     if(cancel) return agent?.cancel({kind:'user'})
     if (!agent) return

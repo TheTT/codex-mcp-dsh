@@ -12,7 +12,7 @@ function setup(t) {
   const jobs=new Jobs(root,(_,emit)=>{
     runs++
     send=emit
-    return {stop(){stops++}}
+    return {answer(){},stop(){stops++}}
   })
   const args={id:'sample',prompt:'review'}
   const state=jobs.dispatch(args)
@@ -50,4 +50,21 @@ test('reconnect never replays',t=>{
 test('reject path traversal',t=>{
   const {jobs}=setup(t)
   assert.throws(()=>jobs.inspect({id:'../test'}))
+})
+test('approval binds one ticket to one task',t=>{
+  const {jobs,args,send}=setup(t)
+  send({request:'nonce'})
+  const request={id:args.id,ticket:'nonce',allow:false}
+  assert.throws(()=>jobs.approve({...request,id:'other'}))
+  assert.throws(()=>jobs.approve({...request,allow:undefined}))
+  assert.equal(jobs.approve(request).answer,'denied')
+  assert.throws(()=>jobs.approve(request))
+  send({exit:true})
+})
+test('disconnect invalidates approvals',t=>{
+  const {jobs,args,send}=setup(t)
+  send({request:'nonce'})
+  jobs.active.stop('disconnected')
+  assert.throws(()=>jobs.approve({...args,ticket:'nonce',allow:true}))
+  send({exit:true})
 })

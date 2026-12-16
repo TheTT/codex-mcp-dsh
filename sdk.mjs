@@ -66,5 +66,5 @@ export function run({home, id, prompt, brief = ''}, emit) {
     }
     if (type==='tool/result') emit({phase:'progress',callId:data.callId,failed:!!data.isError})
   })
-  return {stop,guide:()=>w.postMessage({guide:id})}
+  return {stop,answer:(ticket,answer)=>w.postMessage({ticket,answer}),guide:()=>w.postMessage({guide:id})}
 }

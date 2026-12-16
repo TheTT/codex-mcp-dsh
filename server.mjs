@@ -10,9 +10,10 @@ const tools=[
   ['dispatch','Start one read-only DeepSeek review. Reuse the same id on retry. No secrets.',{prompt:{type:'string'},brief:{type:'string'}}],
   ['inspect','Read task state and new events.',{cursor}],
   ['wait','Wait for new events. Timeout does not cancel.',{cursor,timeoutMs:{type:'integer',minimum:0,maximum:30000}}],
+  ['approve','Decide a pending syntax check after reviewing program, arguments, cwd, scope and stdin.',{ticket:{type:'string'},allow:{type:'boolean'}}],
   ['cancel','Request stop. Check finished for confirmation.',{}]
 ].map(([name,description,props])=>({name,description,inputSchema:{type:'object',properties:{id,...props},
-  required:name==='dispatch'?['id','prompt']:['id'],additionalProperties:false}}))
+  required:name==='approve'?['id','ticket','allow']:name==='dispatch'?['id','prompt']:['id'],additionalProperties:false}}))
 
 const send = body=>process.stdout.write(JSON.stringify({jsonrpc:'2.0',...body})+'\n')
 async function handle(line) {
