@@ -1,3 +1,4 @@
+import {summarize} from './usage.mjs'
 import {appendFileSync, readFileSync, mkdirSync, writeFileSync, existsSync} from 'node:fs'
 import {createHash, randomUUID} from 'node:crypto'
 import {join} from 'node:path'
@@ -129,15 +130,7 @@ export class Jobs {
     const last=events.at(-1)
     const phase=events.findLast(e=>e.phase).phase
     const local=this.active?.id===id
-    const usage={inputTokens:0,outputTokens:0,calls:0}
-    for(const event of events) if(event.usage) {
-      usage.calls++
-      usage.inputTokens+=event.usage.inputTokens
-      usage.outputTokens+=event.usage.outputTokens
-    }
-    const {DSH_INPUT_PER_MILLION:a,DSH_OUTPUT_PER_MILLION:b}=process.env
-    if(a && b && [a,b].every(v=>Number.isFinite(+v)&&+v>=0))
-      usage.estimatedCost=(usage.inputTokens*a+usage.outputTokens*b)/1e6
+    const usage=summarize(events)
     return {id,usage,phase:!last.exit&&!local?'unconfirmed':phase,cursor:events.length,
       events:events.slice(cursor).map(({hash,pid,session,result,text,...event})=>event),
       finished:!!last.exit,result:last.result,error:last.error}

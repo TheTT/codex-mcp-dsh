@@ -56,8 +56,8 @@ export function apply(ctx) {
       const nextPhase = {'reasoning-delta':'reasoning','text-delta':'output','tool-call-delta':'tool'}[chunk.type]
       if (nextPhase && phase !== nextPhase) report(phase = nextPhase)
       if (chunk.type==='usage') {
-        const {inputTokens,outputTokens}=chunk.usage
-        parentPort.postMessage({usage:{inputTokens,outputTokens}})
+        const {inputTokens,outputTokens,cacheReadTokens=0,cacheWriteTokens=0}=chunk.usage
+        parentPort.postMessage({usage:{inputTokens,outputTokens,cacheReadTokens,cacheWriteTokens}})
       }
       yield chunk
     }
