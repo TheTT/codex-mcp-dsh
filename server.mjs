@@ -1,3 +1,4 @@
+import pkg from './package.json' with {type:'json'}
 import {createInterface} from 'node:readline'
 import {join} from 'node:path'
 import {Jobs} from './jobs.mjs'
@@ -51,7 +52,7 @@ async function handle(line) {
   if(!m||m.jsonrpc!=='2.0'||typeof m.method!=='string') return send({id:null,error:{code:-32600,message:'Invalid request'}})
   if(m.id==null) return
   const reply=result=>send({id:m.id,result})
-  if(m.method==='initialize') return reply({protocolVersion:'2025-06-18',capabilities:{tools:{}},serverInfo:{name:'codex-mcp-dsh',version:'0.3.0'}})
+  if(m.method==='initialize') return reply({protocolVersion:'2025-06-18',capabilities:{tools:{}},serverInfo:{name:'codex-mcp-dsh',version:pkg.version}})
   if(m.method==='ping') return reply({})
   if(m.method==='tools/list') return reply({tools})
   if(m.method!=='tools/call') return send({id:m.id,error:{code:-32601,message:'Unknown method'}})

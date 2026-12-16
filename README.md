@@ -2,6 +2,10 @@
 
 Codex Astra 规划和验收，通过 MCP stdio 让 DeepSeek V4.1 Flash 做审查、测试设计和经批准的修改。用户从 Codex 交互，无需微信、桌面 DSH Host 或另一套手机服务。
 
+**当前预览版 0.4.0-preview.1** · [更新记录](CHANGELOG.md) · [预览版说明](RELEASE_NOTES.md)
+
+支持 Windows，已验证 Node.js 24.20.0 和 DSH 0.2.2-rc.5。使用 GitHub 源码 ZIP 时请先完整解压到固定目录。DSH 模型调用可能计费，发送给 DeepSeek 前请审查授权材料。宿主命令没有文件系统沙箱。
+
 ## 推荐安装方式 · 让一个 Codex 会话完成配置
 
 在 Windows 上把仓库放在长期保留的目录，用 Codex 打开仓库，向一个会话发送下面这段话。
@@ -96,7 +100,7 @@ project_action 可用 kind summary 获取文件 SHA-256、字节数、行数和�
 
 每项保留独立 Worker 和 SDK 目录。可在启动前设置 DSH_COMPILE_CACHE=1 试用项目任务的工作区 Node 编译缓存。首轮可能更慢，限可信本地目录，停服后可清理对应 sdk/compile-cache。默认不启用此选项。保留 90/150/600 秒限制，宿主命令异步执行，取消后等待直接子进程关闭和 Worker 退出，不保证回收孙进程。
 
-## Bridge 0.3.0
+## Bridge 协作接口（0.3.0 起）
 
 先检查 tools/list。旧进程需重启才会发布新接口。仓库 Skill 和 delegation.md 已更新，全局安装副本需单独同步。
 
