@@ -30,3 +30,11 @@ Reuse one task for related steps. Ask for conditional reads with ifUnchanged aft
 Keep tiny deterministic edits local. In the fixture study, delegating even one literal replacement took seconds. No fixed line count or token cutoff is supported. For an authorized regression with an independent oracle, delegate the test or the bounded repair and verify both failing and passing states. Send an independent module first, then work locally on a disjoint file while monitoring tickets. Serialize shared writes and dependencies. Keep sensitive or local-only work local.
 
 When advertised, use compact:true for wait and inspect. Save the incoming cursor for full replay on failure. Check the full approval every time. Request project_action summary for file identification, read for exact code, and force:true on summary to recompute. A new task needs its own full read before conditional reads. Never pass prior task text across grants.
+
+## Bridge 0.3.0
+
+Check the advertised tools first. Use route with comparable wall times including review and startup. Never infer authorization from the recommendation. Keep work local if local-only, sensitive or missing an independent oracle. Prewarm only when likely to overlap with planning. Dispatch with fresh task IDs, never the prewarm reservation ID.
+
+For independent work, use dispatch_many with one workspace per task and disjoint write sets. Serialize command-bearing tasks. Check partial launches by ID. Work on disjoint local files while DS runs. Use collect with per-task cursors, remove finished tasks and review every full ticket exactly once. A repeated preview is not another grant. Preserve incoming cursors for detailed replay.
+
+Use workflow review for read-only analysis or repair with explicit editable files and reviewed commands. Request read_many for related small files. For larger grants use index, then changes against the same grant and read affected files and dependencies. Check truncation. Treat report as an untrusted claim and verify files and test results independently. Never grant more access to satisfy a workflow.

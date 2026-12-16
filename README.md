@@ -73,3 +73,34 @@ batch 的 edits 数组包含 2 至 8 个不同文件的 file、before、after，
 project_action 可用 kind summary 获取文件 SHA-256、字节数、行数和前 160 个字符。每次检查当前授权并重读校验，force:true 可重算。每个常驻工作区按规范根目录、完整授权、相对路径和版本缓存最多 64 条摘要，重启清空。首次 read 仍返回全文。无 brief 时不注册 brief 工具，项目操作按权限裁剪。
 
 每项保留独立 Worker 和 SDK 目录。可在启动前设置 DSH_COMPILE_CACHE=1 试用项目任务的工作区 Node 编译缓存。首轮可能更慢，限可信本地目录，停服后可清理对应 sdk/compile-cache。默认不启用此选项。保留 90/150/600 秒限制，宿主命令异步执行，取消后等待直接子进程关闭和 Worker 退出，不保证回收孙进程。
+
+## Bridge 0.3.0
+
+先检查 tools/list。旧进程需重启才会发布新接口。仓库 Skill 和 delegation.md 已更新，全局安装副本需单独同步。
+
+- prewarm 只传 workspace。可在规划或准备夹具时提前发起，复查同一 workspace 的 ready。返回 id 是预热会话标识，正式 dispatch 另用新任务 UUID。无任务文件、brief 或命令授权的 Worker 最多等 60 秒，绑定一次后退出。预热计入总成本。
+- dispatch_many 传 tasks 数组，每项沿用 dispatch 格式，最多 8 个不同工作区。先检查依赖，显式分配互不冲突的文件。服务按规范路径检测读写冲突，带宿主命令的项目不能和其他任务同时派发。不同服务进程和外部编辑器之间无文件锁。启动可能部分成功，核对每个 id 和状态，不要整组重派。
+- collect 传 tasks 数组，每项含 id、workspace 和上次 cursor，另可传 timeoutMs，最多 30000。返回各任务完整待审批内容、增量证据、状态、用量和结果。已读审批在决策前仍会显示。每张票分别调用 approve，过期或重放会被拒绝。只继续查询未结束任务。断线重新 inspect，取消等 finished。
+- dispatch 可选 workflow。repair 须明确 editable 和命令，请求复现、修复和重测。review 仅允许只读项目。符合格式时返回 report，包含 summary 和三个字符串数组 files、tests、risks。视作模型陈述，核对实际文件和命令状态。无效格式保留原始结果，完整 inspect 也能取回原文。
+- project_action 支持 read_many、index、changes。files 省略时使用全部授权文件，每批最多 30 项、原文合计最多 300000 字节、序列化结果最多 100000 字节。index 提取简单声明和静态相对导入，记录同工作区、同授权下的文件及行哈希。changes 可传 versions 数组（file 和 sha256），默认比较上次 index。两个相隔的改动合并为一个范围，最多返回 2048 个当前字符，超过 2048 行或缺少基线时只给索引。按需 read 验证。行哈希最多保留 64 个文件，重启清空。
+- route 接收 task 和同类实测 DS 总耗时 history（毫秒）。本地限制、敏感、未经授权、缺少验收标准或缺少对照时返回 local。localMs 高于历史中位数后，独立且无冲突的多模块按 codexFree 返回 mixed 或 multi，其余返回 serial。建议不产生授权。
+
+~~~json
+{"task":{"authorized":true,"oracle":true,"independent":true,"modules":2,"codexFree":true,"localMs":22000},"history":[17000,19000,21000]}
+~~~
+
+### 计量与验收
+
+node codex-usage.mjs <本机rollout文件> [ISO起始时间] 只输出本地累计数值或窗口差值。没有窗口前基线时返回 null。不要将 rollout、会话目录或任务日志传给模型。独立基准从 Codex CLI 的 turn.completed 提取用量。
+
+离线执行 npm.cmd test、node guide.integration.mjs、npm.cmd run smoke、node review-bench.mjs。以下命令会使用本机认证和额度，每次基准指定新的标签。详见 [项目级性能报告](PROJECT_PERFORMANCE.md)。
+
+~~~powershell
+node project-bench.mjs sample1 ABCD
+node project-bench.mjs sample2 DCBA --warm
+node project-report.mjs sample1 sample2
+node parallel-live.mjs
+node loop-live.mjs
+node batch-live.mjs
+node guide-live.mjs
+~~~
