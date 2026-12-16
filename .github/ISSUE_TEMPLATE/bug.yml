@@ -1,0 +1,26 @@
+name: 缺陷报告
+description: 提交可复现的功能问题。安全问题请查看 SECURITY.md。
+body:
+  - type: markdown
+    attributes:
+      value: 请勿粘贴密钥、会话文件、私人路径或未脱敏的日志。
+  - type: textarea
+    id: environment
+    attributes:
+      label: 环境
+      description: 请列出系统、Bridge、Node、Codex CLI 和 DSH 版本。
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 最小复现步骤
+      description: 请用虚构输入描述问题。
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: 预期与实际行为
+    validations:
+      required: true

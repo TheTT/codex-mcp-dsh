@@ -3,6 +3,7 @@
   "version": "0.4.0-preview.1",
   "private": true,
   "type": "module",
+  "license": "MIT",
   "engines": {"node": "24.20.0"},
   "packageManager": "npm@11.19.0",
   "scripts": {"economics":"node economics.mjs", "test":"node --test --test-isolation=none", "start":"node server.mjs", "smoke":"node smoke.mjs"}

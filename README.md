@@ -171,3 +171,9 @@ node economics.mjs --bench quiet-1,quiet-2,quiet-3 --capacity weekly
 - --bench 读取 .trial 下的项目基准标签，A 是纯 Codex，BCD 是三种协作模式合计。按 A 的平均未缓存输入乘以相同任务数，扣除协作组实际未缓存输入得到 savedUncached。缺基线或验收失败不估算节省。不要混合同名不同工作量的样本。
 - --tier flash 默认按空闲每百万未缓存输入、缓存读取和输出分别 1、0.02、4 元，high 分别 4.5、0.15、13.5 元。dsCny 是该费率下的新增费用估计，实际以账单为准。--monthly 是假定全部用于 Codex 的 Plus 月费，默认 140 元。
 - --capacity 为假设每月未缓存输入等效量。省略时只给盈亏点 breakEvenMonthlyTokens，不估净值。weekly 用账户周读数与所选会话的比例乘以每月平均周数，仅用于情景分析。并行会话、缓存、输出、模型、读数取整和五小时限制都会影响结果。netValueCny = savedUncached × 月费 ÷ 假定月容量 − dsCny。它是用满额度时的机会价值，不能当作实际账单节省。
+
+## 参与和许可
+
+欢迎通过 Fork 和 Pull Request 贡献。请先阅读[贡献指南](CONTRIBUTING.md)。涉及安全问题请按[安全报告流程](SECURITY.md)私下联系维护者。
+
+本仓库代码采用 [MIT License](LICENSE)。外部 DSH、Codex 及相关服务适用各自的许可和使用条款。
