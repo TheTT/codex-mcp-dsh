@@ -1,0 +1,4 @@
+.trial/
+node_modules/
+.env
+.dsh-state/
